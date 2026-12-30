@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Overwatch model v1",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 180,
+      "pattern": "^[a-z][a-z0-9_-]{0,39}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 180
+    },
+    "repo": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 180,
+      "pattern": "^(local|[\\w-]+/[\\w.-]+)$"
+    },
+    "revision": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 180
+    },
+    "type": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 180
+    },
+    "parameters": {
+      "type": [
+        "string",
+        "null",
+        "integer"
+      ]
+    },
+    "tasks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      }
+    },
+    "file": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 180,
+      "pattern": "^[\\w.-]+\\.(gguf|safetensors)$"
+    },
+    "size": {
+      "type": "integer",
+      "minimum": 1,
+      "exclusiveMaximum": 107374182400
+    },
+    "sha256": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 180,
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "engines": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      }
+    },
+    "architecture": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 180
+    },
+    "precision": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 180
+    },
+    "hardware": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 180
+    },
+    "runtimeMiB": {
+      "type": "integer",
+      "minimum": 512
+    },
+    "license": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 180
+    },
+    "approved": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "version",
+    "id",
+    "name",
+    "repo",
+    "revision",
+    "type",
+    "parameters",
+    "tasks",
+    "file",
+    "size",
+    "sha256",
+    "engines",
+    "architecture",
+    "precision",
+    "hardware",
+    "runtimeMiB",
+    "license",
+    "approved"
+  ],
+  "if": {
+    "properties": {
+      "repo": {
+        "const": "local"
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "revision": {
+        "pattern": "^[a-f0-9]{40}$"
+      }
+    }
+  }
+}

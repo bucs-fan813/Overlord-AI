@@ -1,0 +1,26 @@
+#!/bin/bash
+set -eu
+umask 077
+install_engine(){
+  name=$1 url=$2 sha=$3 bin=$4
+  dir="${STUDIO_DATA:-$HOME/.overwatch-studio}/engines/$name"
+  if test -f "$dir/.digest" && grep -qx "$sha" "$dir/.digest" && test -x "$dir/$bin"; then return; fi
+  tmp=$(mktemp -d)
+  curl -fsSL --retry 2 --max-time 180 "$url" -o "$tmp/archive"
+  echo "$sha  $tmp/archive"|sha256sum -c -
+  mkdir "$tmp/unpack"
+  case "$url" in
+    *.zip) unzip -q "$tmp/archive" -d "$tmp/unpack";;
+    *) tar xzf "$tmp/archive" -C "$tmp/unpack";;
+  esac
+  src=$(find "$tmp/unpack" -name "$bin" | head -1)
+  test -n "$src"
+  mkdir -p "$dir"
+  cp -a "$(dirname "$src")/." "$dir/"
+  chmod +x "$dir/$bin"
+  "$dir/$bin" --help >"$dir/help.txt" 2>&1
+  echo "$sha" > "$dir/.digest"
+  rm -rf "$tmp"
+}
+install_engine llama https://github.com/ggml-org/llama.cpp/releases/download/b13810/llama-b13810-bin-ubuntu-x64.tar.gz b706b790b13ab9320bcfe9e1c6ea9c7d0bd67b9f29d6859cb7fa708b3fa6438d llama-server
+install_engine sd https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1352-400a530/sd-master-400a530-bin-Linux-Ubuntu-24.04-x86_64.zip d4ea6a1a1e3d98ae55efb136ea62c1e86406547896766fc14dd75cc75e9393dd sd-cli

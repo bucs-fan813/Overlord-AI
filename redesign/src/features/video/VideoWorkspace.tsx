@@ -1,0 +1,1 @@
+export function VideoWorkspace(){return <div className="mx-auto max-w-2xl p-10"><h2 className="text-xl">Video generation unavailable</h2><p className="mt-4 text-muted-foreground">No connected worker has an active video pipeline. You can plan a storyboard in Chat or make individual frames in Images.</p></div>}

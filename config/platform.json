@@ -1,0 +1,10 @@
+{
+ "models":"models","assets":"assets","archives":"archives","reserveMiB":1024,
+ "port":8770,"threads":2,"worker":"localcpu","residencySeconds":0,
+ "engines":{
+  "llama":{"adapter":"chat","version":"b13810","binary":"llama-server","port":18771,
+  "formats":["gguf"],"architectures":["qwen3"],"precision":["Q4_K_M"],"tasks":{"language":{"max_tokens":[8,1024,256],"seed":[0,2147483647,42],"context":[4096,4096,4096],"json":[0,1,0]}}},
+  "sd":{"adapter":"diffusion","version":"master-1352-400a530","binary":"sd-cli","formats":["safetensors"],"architectures":["sd2"],"precision":["fp16"],"tasks":{"image":{"width":[512,512,512],"height":[512,512,512],"steps":[1,4,1],"seed":[0,2147483647,42],"guidance":[1,1,1]}}},
+  "ollama":{},"vLLM":{},"ComfyUI":{},"Diffusers":{},"OpenVINO":{}
+ }
+}
