@@ -78,6 +78,18 @@ assert get('model','qwen')
 
 
 class MagnitudeCLI(unittest.TestCase):
+    @unittest.skipUnless(os.name == 'posix', 'Unix CLI layout')
+    def test_noninteractive_cli_path(self):
+        from unittest.mock import patch
+        from adapters.magnitude import Magnitude
+        with worker_directory() as home, patch.dict(os.environ, HOME=home, PATH='/missing'):
+            cli = Path(home, '.magnitude', 'bin', 'magnitude')
+            cli.parent.mkdir(parents=True)
+            cli.touch()
+            self.assertIsNone(Magnitude().cli)
+            cli.chmod(0o700)
+            self.assertEqual(Magnitude().cli, str(cli))
+
     def test_service_and_recommendations(self):
         from unittest.mock import patch
         from adapters.magnitude import Magnitude

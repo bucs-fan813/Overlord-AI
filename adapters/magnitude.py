@@ -20,8 +20,11 @@ class Magnitude:
                   tasks={'language': {'max_tokens': [8, 4096, 1024]}})
 
     def __init__(self):
-        self.cli = shutil.which('magnitude', path=os.pathsep.join(
-            p for p in os.get_exec_path() if os.path.isabs(p)))
+        paths = [p for p in os.get_exec_path() if os.path.isabs(p)]
+        # Noninteractive WSL launches skip the installer's shell profile changes.
+        if os.name == 'posix':
+            paths.append(os.path.expanduser('~/.magnitude/bin'))
+        self.cli = shutil.which('magnitude', path=os.pathsep.join(paths))
         self.service = None
         self.service_lock = threading.Lock()
         self.lock = threading.Lock()
