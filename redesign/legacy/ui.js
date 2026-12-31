@@ -1,4 +1,4 @@
-export function control(){
+export function control(localKey){
 'use strict';
 const $=id=>document.getElementById(id), pages=['Dashboard','Workspace','Models','Engines','Workers','Assets'];
 let auth='',state,page='Dashboard',url,fetching=false;
@@ -11,6 +11,7 @@ const select=(label,id,values)=>`<label>${label}<select id="${id}">${opts(values
 const message=e=>$('notice').textContent=e.message||e;
 async function api(op,d={}){
  const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth},body:JSON.stringify({op,...d})});
+ if(localKey && r.status===401){location.reload();throw Error('Session expired');}
  const v=await r.json(); if(!r.ok)throw Error(v.error);return v;
 }
 function navigate(p){
@@ -88,7 +89,14 @@ async function refresh(){
  finally{fetching=false;}
 }
 $('login').onsubmit=e=>{e.preventDefault();auth=$('secret').value;$('secret').value='';refresh();};
-$('logout').onclick=()=>location.reload();
+if(localKey){
+ auth=localKey;
+ const label=document.createElement('small');
+ label.textContent='Login off';
+ $('logout').replaceWith(label);
+ $('login').hidden=true;
+ refresh().then(()=>{if(state)navigate(page);});
+}else $('logout').onclick=()=>location.reload();
 $('close').onclick=()=>document.querySelector('dialog').close();
 let discovered=[];
 document.addEventListener('click',async evt=>{

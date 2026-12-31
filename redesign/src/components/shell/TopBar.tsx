@@ -1,4 +1,4 @@
-import { lockStudio } from "@/services/http/http-adapter";
+import { lockStudio, localSession } from "@/services/http/http-adapter";
 import { useEffect, useState } from "react";
 import { useRouterState } from "@tanstack/react-router";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -41,7 +41,9 @@ export function TopBar() {
           {online?"Connected":"Reconnecting…"}
         </span>
         <a className="text-xs underline" href="/#control" target="_blank" rel="noopener">Controls</a>
-        <button className="text-xs" onClick={lockStudio}>Lock</button>
+        {localSession
+          ? <span className="text-xs text-amber-500" title="Restart without --no-login to require the administrator key">Login off</span>
+          : <button className="text-xs" onClick={lockStudio}>Lock</button>}
         <Select
           value={known && activeProject ? activeProject : NO_PROJECT}
           onValueChange={(v) => activeProjectPref.set(v === NO_PROJECT ? null : v)}

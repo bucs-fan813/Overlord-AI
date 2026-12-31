@@ -9,6 +9,7 @@ type Worker = {id:string;name:string;healthy:boolean;available:string[];free:num
 type Model = {id:string;name:string;precision:string;sha256:string;size:number;architecture:string;engines:string[];tasks:string[];choices:string[][];installed:boolean}
 type State = {jobs:RecordJob[];assets:Output[];models:Model[];workers:Worker[]}
 let key='', config:HttpAdapterConfig
+export let localSession = false
 let state:State
 const cache=new Map<string,Promise<Uint8Array>>(),urls=new Map<string,string>()
 const listeners=new Set<()=>void>()
@@ -27,7 +28,8 @@ export function lockStudio(){
  urls.clear()
  location.reload()
 }
-export async function connect(secret:string){
+export async function connect(secret:string, local=false){
+ localSession=local
  key=secret
  try{state=await call<State>('state')}catch(e){key='';throw e}
 }

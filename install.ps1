@@ -15,6 +15,7 @@ function Install-Overlord {
     $update = $false
     $localSource = $false
     $start = $false
+    $noLogin = $false
     foreach ($option in $args) {
         if ($option -eq '--create-wsl-user') {
             $createWslUser = $true
@@ -39,9 +40,10 @@ function Install-Overlord {
             '^--dry-run$' { $dry = $true; $flags += $option }
             '^--update$' { $update = $true }
             '^--local$' { $localSource = $true }
+            '^--no-login$' { $noLogin = $true }
             '^--start$' { $start = $true }
             '^--help$' {
-                Write-Output 'Install-Overlord --engine=wsl|windows|linux|mac [--branch=main] [--wsl-user=NAME [--create-wsl-user]] [--install-dir=PATH] [--data-dir=PATH] [--port=8770] [--test] [--start] [--dry-run] [--repair] [--rebuild] [--update | --local]'
+                Write-Output 'Install-Overlord --engine=wsl|windows|linux|mac [--branch=main] [--wsl-user=NAME [--create-wsl-user]] [--install-dir=PATH] [--data-dir=PATH] [--port=8770] [--test] [--start [--no-login]] [--dry-run] [--repair] [--rebuild] [--update | --local]'
                 return
             }
             default { throw 'Invalid option. Run Install-Overlord --help.' }
@@ -57,6 +59,7 @@ function Install-Overlord {
     $ubuntu = @('-d','Ubuntu')
     if ($wslUser) { $ubuntu += @('--user', $wslUser) }
     if ($localSource -and $update) { throw '--local cannot update from Git.' }
+    if ($noLogin -and !$start) { throw '--no-login requires --start.' }
     if ($port -gt 65535) { throw 'Use a port from 1 to 65535.' }
     if (($port -or $data) -and !$start) { throw 'Launch options require --start.' }
     $onWindows = $env:OS -eq 'Windows_NT'
@@ -174,6 +177,7 @@ function Install-Overlord {
             } else { Write-Host 'Prepare Python 3.14.4, Node 22.22.1 and build the interface.' }
         } else { Write-Host "Prepare $engine if needed, then run the Bash installer for $branch." }
         if ($createWslUser) { Write-Host "Create regular Ubuntu user $wslUser only if missing." }
+        if ($noLogin) { Write-Host 'Login off for this launch.' }
         if ($flags -contains '--test') { Write-Host 'Run tests.' }
         if ($start) {
             if (!$port) { $port = 8770 }
@@ -285,6 +289,11 @@ function Install-Overlord {
             if (!$port) { $port = 8770 }
             $env:STUDIO_DATA = $data
             $env:STUDIO_PORT = "$port"
+            if ($noLogin) {
+                Write-Host "Open http://127.0.0.1:$port/ after startup."
+                Invoke-Tool .\.venv\Scripts\python.exe -m app --no-login
+                return
+            }
             Write-Host "Open http://127.0.0.1:$port/ after startup. Key file: $data\keys\admin"
             Invoke-Tool .\.venv\Scripts\python.exe -m app
         }

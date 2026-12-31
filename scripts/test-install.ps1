@@ -9,7 +9,7 @@
         Get-Content -Raw .\install.sh
     }
     Install-Overlord --help
-    foreach ($option in '--create-wsl-user','--wsl-user=-bad','--engine=invalid','--branch=..','--branch=/bad','--branch=-oops','--branch=test.lock','--branch=foo//bar','--port=0','--port=65536','--install-dir=relative','--data-dir=relative') {
+    foreach ($option in '--no-login','--create-wsl-user','--wsl-user=-bad','--engine=invalid','--branch=..','--branch=/bad','--branch=-oops','--branch=test.lock','--branch=foo//bar','--port=0','--port=65536','--install-dir=relative','--data-dir=relative') {
         $rejected = $false
         try { Install-Overlord $option } catch { $rejected = $true }
         if (!$rejected) { throw "Accepted invalid option $option" }
@@ -48,8 +48,8 @@
         if ($_.Exception.Message -notlike '*running as root*') { throw }
     }
     $script:calls = @()
-    Install-Overlord --engine=wsl --wsl-user=root --branch=feat/test --port=8870 --start
-    if (!($script:calls -like 'wsl -d Ubuntu --user root --exec bash * --wsl-user=root')) {
+    Install-Overlord --engine=wsl --wsl-user=root --branch=feat/test --port=8870 --start --no-login
+    if (!($script:calls -like 'wsl -d Ubuntu --user root --exec bash * --no-login --wsl-user=root')) {
         throw 'Explicit WSL root was not forwarded'
     }
     try {

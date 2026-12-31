@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 installer="$PWD/install.sh"
 bash -n "$installer"
 bash <(cat "$installer") --help >/dev/null
-for option in --branch=.. --branch=/bad --branch=-oops --branch=test.lock --branch=foo//bar --bad --engine=bad --engine=windows --port=0 --port=65536 --port=1234 --install-dir=relative --data-dir=relative; do
+for option in --no-login --branch=.. --branch=/bad --branch=-oops --branch=test.lock --branch=foo//bar --bad --engine=bad --engine=windows --port=0 --port=65536 --port=1234 --install-dir=relative --data-dir=relative; do
     if error=$(bash "$installer" "$option" 2>&1) || [[ $error == *"regular user"* ]]; then
         echo "Unexpected success for $option" >&2
         exit 1

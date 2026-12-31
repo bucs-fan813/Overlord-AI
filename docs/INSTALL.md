@@ -81,6 +81,14 @@ Run this command in Terminal. If Apple prompts you to install Command Line Tools
 bash <(curl -fsSL https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/main/install.sh) --engine=mac --test --start
 ```
 
+## Temporary key-free access
+
+Studio asks for an administrator key by default. For a trusted, single-user computer, add `--no-login` to an installer command with `--start`, or run `.venv/bin/python -m app --no-login` from the project folder. Keep any custom data directory and port settings. Stop an existing instance before changing modes.
+
+The workspace and Controls open automatically and display **Login off**. Anyone who can reach this local port has administrator access. Use only `127.0.0.1` on your own machine. Avoid shared computers, tunnels and reverse proxies.
+
+To restore the login prompt, stop Studio and repeat the same command without `--no-login`. The original administrator key stays in place. Each key-free launch uses a new temporary session that expires when the process stops.
+
 ## Verify the first run
 
 1. Leave the server running. Open [Overwatch Studio](http://127.0.0.1:8770/).
@@ -117,6 +125,7 @@ irm https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/main/in
 | `--data-dir` | Store keys and data outside the checkout. Requires `--start`. |
 | `--port` | Choose a port from 1 to 65535. Requires `--start`. |
 | `--test` | Run frontend and Python tests before launch. |
+| `--no-login` | Skip both key prompts on loopback for this launch only. Requires `--start`. |
 | `--start` | Start Studio or report that it is already running on the requested port. |
 | `--dry-run` | Show the plan without installing, updating or starting Studio. |
 | `--update` | Fast-forward the selected branch in a clean checkout. Stop Studio first. |

@@ -282,14 +282,34 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' blob:; media-src blob:; frame-ancestors 'none'; base-uri 'none'")
         self.end_headers()
         self.wfile.write(b)
+    def local_session(self):
+        token = getattr(self.server, 'local_session', None)
+        if not token or self.server.server_address[0] != '127.0.0.1' or self.client_address[0] != '127.0.0.1':
+            return None
+        port = self.server.server_port
+        suffix = '' if port == 80 else f':{port}'
+        host = self.headers.get('Host')
+        if host not in ('127.0.0.1' + suffix, 'localhost' + suffix):
+            return None
+        if any(h.lower() == 'forwarded' or h.lower().startswith('x-forwarded-') for h in self.headers):
+            return None
+        if self.command == 'POST' and self.headers.get_all('Origin') != ['http://' + host]:
+            return None
+        return token
     def do_GET(self):
-        if self.path not in ('/','/ui.js','/style.css'):return self.send(404,b'{}')
-        self.send(200,(ROOT/'redesign'/'dist'/(self.path[1:] or 'index.html')).read_bytes(),{'/':'text/html; charset=utf-8','/ui.js':'text/javascript','/style.css':'text/css'}[self.path])
+        types = {'/':'text/html; charset=utf-8','/ui.js':'text/javascript','/style.css':'text/css'}
+        if self.path not in types:return self.send(404,b'{}')
+        content = (ROOT/'redesign'/'dist'/(self.path[1:] or 'index.html')).read_bytes()
+        if self.path == '/' and (token := self.local_session()):
+            meta = f'<meta name="studio-session" content="{token}">'.encode()
+            content = content.replace(b'<head>', b'<head>' + meta, 1)
+        self.send(200, content, types[self.path])
     def do_POST(self):
         try:
             self.close_connection=True
             auth=self.headers.get('Authorization','')
             if hmac.compare_digest(auth,'Bearer '+ADMIN):role='admin'
+            elif (token := self.local_session()) and hmac.compare_digest(auth, 'Bearer '+token):role='admin'
             elif (KEYS/'inbound').exists() and hmac.compare_digest(auth,'Bearer '+(KEYS/'inbound').read_text().strip()) and len(auth)>=39:role='worker'
             else:
                 time.sleep(.25)
