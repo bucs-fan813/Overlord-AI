@@ -2,7 +2,23 @@
 
 Choose one command for your computer. Each command sets up Studio in your home folder, runs the tests and starts the server. Repeat the same command to resume setup or start Studio again. Engines and models for Chat and Images are [optional downloads](#optional-cpu-inference).
 
-**While the repository is private, use [Private installation](#private-installation).** The one-liners below work once both scripts and the matching application are publicly available on `main`. The commands run code directly from `main`. Review [install.sh](../install.sh) or [install.ps1](../install.ps1) first.
+The public installer requires no GitHub account or token. Review [install.sh](../install.sh) or [install.ps1](../install.ps1) before running remote code. The standard commands require both installers on `main`. To try a pull request before it merges, [test a branch](#test-a-branch).
+
+## Test a branch
+
+Use the same branch in the download URL and the installer arguments. Only run code from a branch you trust. This PowerShell example tests the installer branch in Ubuntu on WSL. For native Windows, replace `--engine=wsl` with `--engine=windows`.
+
+```powershell
+$b='feat/repeatable-studio-installers'; irm "https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/$b/install.ps1?$(Get-Random)" -ErrorAction Stop | iex; Install-Overlord --engine=wsl --branch=$b --port=8870 --test --start
+```
+
+In Bash, run the following command from Ubuntu, Debian or macOS.
+
+```bash
+b=feat/repeatable-studio-installers; bash <(curl -fsSL "https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/$b/install.sh") --branch="$b" --port=8870 --test --start
+```
+
+Open http://127.0.0.1:8870/ after startup. Changing the port alone still uses your default data. If you already use Studio, choose separate `--install-dir` and `--data-dir` paths. Repeat the branch argument on later runs. The installer refuses to switch an existing checkout to another branch.
 
 ## Windows
 
@@ -18,6 +34,10 @@ If Ubuntu is missing, the installer requests administrator access to [install WS
 
 <details>
 <summary>Check or install WSL manually</summary>
+
+Run `wsl -d Ubuntu -- id -un` in PowerShell. If it prints `root`, add `--wsl-user=studio` to the installer command to use an existing regular Ubuntu account named `studio`. Substitute your account name as needed. This option leaves the WSL default user unchanged.
+
+If you have no regular Ubuntu account, you can create one with `wsl -d Ubuntu -u root -- useradd -m -s /bin/bash studio`. This creates a home directory without granting sudo access. If prerequisites are missing, install the [Linux packages](#linux) as root first. Open that account's shell with `wsl -d Ubuntu -u studio --cd ~`.
 
 In administrator PowerShell, run `wsl --install -d Ubuntu` if Ubuntu is missing. After restarting, run `wsl -d Ubuntu` and finish creating your account. In a second PowerShell window, check that `wsl --list --verbose` shows version 2. If it shows version 1, back up your Linux files, close Ubuntu and run `wsl --set-version Ubuntu 2`.
 
@@ -90,13 +110,15 @@ irm https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/main/in
 | Option | Effect |
 | --- | --- |
 | `--engine` | Select `linux`, `mac`, `wsl` or `windows`. Bash detects its host. Windows PowerShell defaults to WSL. |
+| `--branch=NAME` | Select a Git branch for setup and updates. Defaults to `main`. Incompatible with `--local`. |
+| `--wsl-user=NAME` | Run WSL setup as an existing Ubuntu user. PowerShell only. |
 | `--install-dir` | Create a new folder. The installer stops if it exists. Keep `.tools` and `.venv` in place. |
 | `--data-dir` | Store keys and data outside the checkout. Requires `--start`. |
 | `--port` | Choose a port from 1 to 65535. Requires `--start`. |
 | `--test` | Run frontend and Python tests before launch. |
 | `--start` | Start Studio or report that it is already running on the requested port. |
 | `--dry-run` | Show the plan without installing, updating or starting Studio. |
-| `--update` | Fast-forward a clean `main` checkout. Stop Studio first. |
+| `--update` | Fast-forward the selected branch in a clean checkout. Stop Studio first. |
 | `--repair` | Reinstall dependencies and rebuild the interface. Stop Studio first. |
 | `--rebuild` | Rebuild the interface even if the inputs are unchanged. |
 | `--local` | Use trusted source files already in the selected directory. Skip Git. Incompatible with `--update`. |
@@ -122,7 +144,7 @@ Installer launches use loopback and the requested data directory. They ignore in
 
 ## Private installation
 
-While the repository is private, obtain the installer files from a trusted checkout that includes these changes. Both installers try anonymous HTTPS first and use GitHub SSH access if that fails. Set up SSH in the environment that runs Git. No token parameter is needed.
+If access to this repository is restricted, obtain the installer files from a trusted checkout that includes these changes. Both installers try anonymous HTTPS first and use GitHub SSH access if that fails. Set up SSH in the environment that runs Git. No token parameter is needed.
 
 <details>
 <summary>Set up a GitHub SSH key in Bash</summary>
@@ -164,7 +186,7 @@ bash install.sh --install-dir="$HOME/Studio" --test --start
 . .\install.ps1; Install-Overlord --engine=windows --install-dir="$HOME\Studio" --test --start
 ```
 
-For WSL, run the Bash command inside Ubuntu or use `. .\install.ps1; Install-Overlord --engine=wsl --test --start` in PowerShell. On first use both scripts clone `main` unless you specify `--local`. The original v0.1.0 tag only supports Linux.
+For WSL, run the Bash command inside Ubuntu or use `. .\install.ps1; Install-Overlord --engine=wsl --test --start` in PowerShell. Both scripts default to `main`. The original v0.1.0 tag only supports Linux.
 
 ## Optional configuration
 
@@ -241,7 +263,7 @@ Use `--test` during installation to run the frontend and Python suites. The inst
 
 For developers, run `bash scripts/test-install.sh` from a Linux checkout as a regular user. It uses a local Git mirror and a temporary home, downloads dependencies and checks HTTP startup. Add `--offline` for argument and repository checks only. In Windows PowerShell, run `Get-Content -Raw .\scripts\test-install.ps1 | Invoke-Expression` from the repository root to simulate WSL setup in a test shell.
 
-Tests use simulated inference. They don't verify model downloads, real generation, browser workflows or performance. The native Windows and Ubuntu WSL 2 checks used local source files and real dependency downloads. The optional Ubuntu engine installer only supports x86-64. Live installer hosting, clean Windows provisioning, macOS, ARM and Compose remain unverified.
+Tests use simulated inference. They don't verify model downloads, real generation, browser workflows or performance. The native Windows and Ubuntu WSL 2 checks used local source files and real dependency downloads. The optional Ubuntu engine installer only supports x86-64. Clean Windows provisioning, macOS, ARM and Compose remain unverified.
 
 ## Rollback
 

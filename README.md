@@ -13,7 +13,7 @@ Overwatch Studio is a private, self-hosted creative AI workstation. The Overlord
 The initial implementation was demonstrated with Qwen3 4B and SD Turbo. These are examples, not prerequisites or performance guarantees. The original v0.1 chat submits independent prompts; conversation history is not automatically passed to the model. Video, image editing, comprehensive telemetry and cross-model benchmarking are planned rather than promised.
 
 ## Install
-See the [one-line installers for Windows, WSL, Linux and macOS](docs/INSTALL.md). While the repository is private, use the [private setup instructions](docs/INSTALL.md#private-installation). The optional Compose build is untested. The UI requires an administrator key. Inference requires separately installed engines and weights.
+See the [one-line installers for Windows, WSL, Linux and macOS](docs/INSTALL.md). To try changes before they merge, [test a branch](docs/INSTALL.md#test-a-branch). The optional Compose build is untested. The UI requires an administrator key. Inference requires separately installed engines and weights.
 
 ## Architecture
 See [Architecture](docs/ARCHITECTURE.md). Models and inference engines are replaceable through adapters and capability registration; the UI uses an existing same-origin API. Runtime data and credentials are not part of this repository.
@@ -22,4 +22,4 @@ See [Architecture](docs/ARCHITECTURE.md). Models and inference engines are repla
 Capture prompt and completion token counts, queue time, model load time, time to first token, generation time, throughput, peak resources and error causes. Add reproducible comparison runs and real multi-turn conversation context in later releases. No telemetry values are invented when an engine cannot report them.
 
 ## Status
-Private v0.1.0. See [validation and limitations](docs/INSTALL.md#validation). Keep the control plane private. Engine and model terms apply separately.
+v0.1.0. See [validation and limitations](docs/INSTALL.md#validation). Keep the control plane private. Engine and model terms apply separately.

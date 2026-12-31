@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Standalone bootstrap for the main branch. Keep main's call last.
+# Standalone bootstrap for Studio. Keep main's call last.
 set -euo pipefail
 
 usage() {
     cat <<'HELP'
-Usage: bash install.sh [--engine=linux|wsl|mac] [--install-dir=/absolute/path] [--test] [--start]
+Usage: bash install.sh [--branch=main] [--engine=linux|wsl|mac] [--install-dir=/absolute/path] [--test] [--start]
                        [--port=8770] [--data-dir=/absolute/path]
 Install or reuse Studio (default ~/Overlord-AI). Existing source is unchanged by default.
---update fast-forwards clean main. --local uses a trusted source folder without Git.
+--update fast-forwards the selected clean branch. --local uses a trusted source folder without Git.
 --repair reinstalls dependencies. --rebuild forces a frontend build.
 --dry-run shows planned actions without installing or starting anything.
 --test runs both test suites. --start runs the server in this terminal.
@@ -19,17 +19,19 @@ HELP
 fail() { printf 'Install failed: %s\n' "$1" >&2; exit 1; }
 
 release_url() {
-    local url=https://github.com/bucs-fan813/Overlord-AI.git
+    local url=https://github.com/bucs-fan813/Overlord-AI.git ref="refs/heads/${1:-main}"
     # Public releases need no credential helper, account or SSH key.
     if GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false git -c credential.helper= \
-        ls-remote --exit-code "$url" refs/heads/main >/dev/null 2>&1; then
+        ls-remote --exit-code "$url" "$ref" >/dev/null 2>&1; then
         printf '%s\n' "$url"
         return
+    elif [[ $? == 2 ]]; then
+        fail "Branch ${ref#refs/heads/} does not exist on GitHub."
     fi
     echo 'Anonymous HTTPS unavailable. Checking private GitHub access over SSH.' >&2
     url=git@github.com:bucs-fan813/Overlord-AI.git
-    git ls-remote --exit-code "$url" refs/heads/main >/dev/null ||
-        fail 'Cannot reach main. Check your connection and private repository access.'
+    git ls-remote --exit-code "$url" "$ref" >/dev/null ||
+        fail "Cannot reach $ref. Check your connection and repository access."
     printf '%s\n' "$url"
 }
 
@@ -135,11 +137,18 @@ PYTHON
 
 main() {
     local dest="$HOME/Overlord-AI" port="" data="" tests=no start=no arg tool
-    local repo engine="" update=no repair=no dry=no local_source=no
+    local repo branch=main branch_set=no engine="" update=no repair=no dry=no local_source=no
     local -a flags=()
     for arg in "$@"; do
         case $arg in
             -h|--help) usage; return ;;
+            --branch=*)
+                branch=${arg#*=}
+                branch_set=yes
+                [[ $branch =~ ^[a-zA-Z0-9_][a-zA-Z0-9._/-]*$ && $branch != *..* && $branch != *//* &&
+                   $branch != */.* && $branch != *.lock && $branch != *.lock/* && $branch != */ &&
+                   $branch != *. && $branch != HEAD ]] || fail 'Invalid branch name.'
+                ;;
             --engine=linux|--engine=wsl|--engine=mac) engine=${arg#*=} ;;
             --engine=windows) fail 'Run Install-Overlord --engine=windows in PowerShell.' ;;
             --install-dir=/*) dest=${arg#*=} ;;
@@ -161,6 +170,7 @@ main() {
         esac
     done
     [[ $start == yes || -z $data$port ]] || fail 'Launch options require --start.'
+    [[ $local_source == no || $branch_set == no ]] || fail '--local cannot select a Git branch.'
     [[ $local_source == no || $update == no ]] || fail '--local cannot update from Git.'
     [[ ! -L $dest ]] || fail 'Refusing a symlink destination.'
     if [[ $local_source == yes ]]; then
@@ -172,15 +182,17 @@ main() {
             https://github.com/bucs-fan813/Overlord-AI.git|git@github.com:bucs-fan813/Overlord-AI.git) ;;
             *) fail 'Unexpected Git origin. Leaving the folder untouched.' ;;
         esac
+        [[ $(git -C "$dest" branch --show-current) == "$branch" ]] ||
+            fail "Existing checkout is not on $branch. Use a different --install-dir or select its branch."
         if [[ $update == yes ]]; then
-            [[ $(git -C "$dest" branch --show-current) == main && -z $(git --no-optional-locks -C "$dest" status --porcelain) ]] ||
-                fail 'Updates require a clean main branch.'
+            [[ -z $(git --no-optional-locks -C "$dest" status --porcelain) ]] ||
+                fail 'Updates require a clean working tree.'
         fi
     fi
     if [[ $dry == yes ]]; then
         echo "Dry run: check prerequisites and Python/Node in $dest"
-        if [[ ! -d $dest ]]; then echo 'Clone main and install dependencies, then build.'
-        elif [[ $update == yes ]]; then echo 'Fast-forward main and check dependencies and interface.'
+        if [[ ! -d $dest ]]; then echo "Clone $branch and install dependencies, then build."
+        elif [[ $update == yes ]]; then echo "Fast-forward $branch and check dependencies and interface."
         else echo 'Reuse existing source without fetching.'
         fi
         if [[ -x $dest/.venv/bin/python && -f $dest/scripts/reconcile.py ]]; then
@@ -205,22 +217,22 @@ main() {
         esac
     fi
     if [[ ! -d $dest ]]; then
-        repo=$(release_url)
+        repo=$(release_url "$branch")
         # Clone into a unique sibling. A failed transfer never occupies the destination.
         stage=$(mktemp -d "$dest.partial.XXXXXXXX")
         trap 'rm -rf -- "$stage"' EXIT
-        git clone --branch main "$repo" "$stage"
+        git clone --branch "$branch" "$repo" "$stage"
         [[ ! -e $dest ]] || fail 'Another installer created the destination.'
         mv "$stage" "$dest"
         trap - EXIT
     fi
     cd -- "$dest"
     if [[ $update == yes ]]; then
-        git fetch origin main
+        git fetch origin "refs/heads/$branch"
         git merge-base --is-ancestor HEAD FETCH_HEAD || fail 'Local commits differ. Update manually.'
         git merge --ff-only FETCH_HEAD
     fi
-    [[ -f scripts/reconcile.py ]] || fail 'This checkout predates the installer. Update to a compatible main first.'
+    [[ -f scripts/reconcile.py ]] || fail 'This checkout predates the installer. Choose a branch with installer support.'
     unset VIRTUAL_ENV
     setup_python
     setup_node

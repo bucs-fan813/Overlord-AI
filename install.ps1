@@ -2,6 +2,10 @@
 function Install-Overlord {
     $ErrorActionPreference = 'Stop'
     $engine = 'wsl'
+    $branch = 'main'
+    $branchSet = $false
+    $wslUser = $null
+    $bashArgs = @()
     $dest = $null
     $data = $null
     $port = $null
@@ -11,7 +15,17 @@ function Install-Overlord {
     $localSource = $false
     $start = $false
     foreach ($option in $args) {
+        if ($option -match '^--wsl-user=([a-z_][a-z0-9_-]*)$') {
+            $wslUser = $Matches[1]
+            continue
+        }
+        $bashArgs += $option
         switch -Regex ($option) {
+            '^--branch=([a-zA-Z0-9_][a-zA-Z0-9._/-]*)$' {
+                $branch = $Matches[1]
+                $branchSet = $true
+                if ($branch -cmatch '\.\.|//|/\.|\.lock(/|$)|[./]$|^HEAD$') { throw 'Invalid branch name.' }
+            }
             '^--engine=(windows|wsl|linux|mac)$' { $engine = $Matches[1] }
             '^--install-dir=(.+)$' { $dest = $Matches[1] }
             '^--data-dir=(.+)$' { $data = $Matches[1] }
@@ -22,12 +36,16 @@ function Install-Overlord {
             '^--local$' { $localSource = $true }
             '^--start$' { $start = $true }
             '^--help$' {
-                Write-Output 'Install-Overlord --engine=wsl|windows|linux|mac [--install-dir=PATH] [--data-dir=PATH] [--port=8770] [--test] [--start] [--dry-run] [--repair] [--rebuild] [--update | --local]'
+                Write-Output 'Install-Overlord --engine=wsl|windows|linux|mac [--branch=main] [--wsl-user=NAME] [--install-dir=PATH] [--data-dir=PATH] [--port=8770] [--test] [--start] [--dry-run] [--repair] [--rebuild] [--update | --local]'
                 return
             }
             default { throw 'Invalid option. Run Install-Overlord --help.' }
         }
     }
+    if ($localSource -and $branchSet) { throw '--local cannot select a Git branch.' }
+    if ($wslUser -and $engine -ne 'wsl') { throw '--wsl-user requires --engine=wsl.' }
+    $ubuntu = @('-d','Ubuntu')
+    if ($wslUser) { $ubuntu += @('--user', $wslUser) }
     if ($localSource -and $update) { throw '--local cannot update from Git.' }
     if ($port -gt 65535) { throw 'Use a port from 1 to 65535.' }
     if (($port -or $data) -and !$start) { throw 'Launch options require --start.' }
@@ -120,9 +138,11 @@ function Install-Overlord {
                 if ($origin -notin 'https://github.com/bucs-fan813/Overlord-AI.git','git@github.com:bucs-fan813/Overlord-AI.git') {
                     throw 'Unexpected Git origin. Leaving folder untouched.'
                 }
-                if ($update -and (((Invoke-Tool git.exe -C $dest branch --show-current) -ne 'main') -or
-                    (Invoke-Tool git.exe --no-optional-locks -C $dest status --porcelain))) {
-                    throw 'Updates require a clean main branch.'
+                if ((Invoke-Tool git.exe -C $dest branch --show-current) -cne $branch) {
+                    throw "Existing checkout is not on $branch. Use a different --install-dir or select its branch."
+                }
+                if ($update -and (Invoke-Tool git.exe --no-optional-locks -C $dest status --porcelain)) {
+                    throw 'Updates require a clean working tree.'
                 }
             }
         } elseif ($localSource) { throw 'Local source folder is missing.' }
@@ -136,13 +156,13 @@ function Install-Overlord {
         Write-Host "Dry run: check prerequisites for $engine. No installation or launch."
         if ($onWindows -and !(Get-Command code.cmd -ErrorAction SilentlyContinue)) { Write-Host 'Install VS Code.' }
         if ($engine -eq 'windows') {
-            if (!(Test-Path -LiteralPath $dest)) { Write-Host "Clone main into $dest and install dependencies." }
-            elseif ($update) { Write-Host "Fast-forward clean main in $dest." }
+            if (!(Test-Path -LiteralPath $dest)) { Write-Host "Clone $branch into $dest and install dependencies." }
+            elseif ($update) { Write-Host "Fast-forward clean $branch in $dest." }
             else { Write-Host "Reuse $dest without fetching." }
             if ((Test-Path -LiteralPath "$dest\.venv\Scripts\python.exe") -and (Test-Path -LiteralPath "$dest\scripts\reconcile.py")) {
                 Invoke-Tool "$dest\.venv\Scripts\python.exe" -I -B "$dest\scripts\reconcile.py" @flags
             } else { Write-Host 'Prepare Python 3.14.4, Node 22.22.1 and build the interface.' }
-        } else { Write-Host "Prepare $engine if needed, then reconcile the Bash installation." }
+        } else { Write-Host "Prepare $engine if needed, then run the Bash installer for $branch." }
         if ($flags -contains '--test') { Write-Host 'Run tests.' }
         if ($start) {
             if (!$port) { $port = 8770 }
@@ -153,11 +173,13 @@ function Install-Overlord {
     }
     if ($onWindows) { Require-App code.cmd Microsoft.VisualStudioCode }
     if ($engine -ne 'windows') {
-        $url = 'https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/main/install.sh'
-        if ($PSCommandPath -like '*\install.ps1' -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'install.sh'))) {
+        $url = "https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/$branch/install.sh"
+        if (!$branchSet -and $PSCommandPath -like '*\install.ps1' -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'install.sh'))) {
             $script = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'install.sh')
         } else {
-            $script = [string](Invoke-RestMethod -Uri $url)
+            # Avoid mixing cached bootstraps when testing a recently pushed branch.
+            if ($branchSet) { $url += "?rev=$([guid]::NewGuid())" }
+            $script = [string](Invoke-RestMethod -Uri $url -ErrorAction Stop)
         }
         if (!$script.StartsWith('#!/usr/bin/env bash')) { throw 'Unexpected installer response.' }
         if ($engine -eq 'wsl') {
@@ -175,7 +197,11 @@ function Install-Overlord {
                 Write-Host 'Restart Windows if prompted. Open Ubuntu to create your user, then rerun this command.'
                 return
             }
-            $kernel = Invoke-Tool wsl.exe -d Ubuntu --exec uname -r
+            $uid = Invoke-Tool wsl.exe @ubuntu --exec id -u
+            if ($uid -eq '0') {
+                throw 'Ubuntu is running as root. Use --wsl-user=NAME with an existing regular Ubuntu account.'
+            }
+            $kernel = Invoke-Tool wsl.exe @ubuntu --exec uname -r
             if ($kernel -notmatch 'WSL2') {
                 throw 'Ubuntu needs WSL 2. Back up your Linux files, then run wsl --set-version Ubuntu 2.'
             }
@@ -188,10 +214,10 @@ function Install-Overlord {
         try {
             [IO.File]::WriteAllText($file, $script.Replace("`r`n","`n"), [Text.UTF8Encoding]::new($false))
             if ($engine -eq 'wsl') {
-                $linuxFile = Invoke-Tool wsl.exe -d Ubuntu --exec wslpath -a $file
-                Invoke-Tool wsl.exe -d Ubuntu --exec bash $linuxFile @args
+                $linuxFile = Invoke-Tool wsl.exe @ubuntu --exec wslpath -a $file
+                Invoke-Tool wsl.exe @ubuntu --exec bash $linuxFile @bashArgs
             } else {
-                Invoke-Tool bash $file @args
+                Invoke-Tool bash $file @bashArgs
             }
         } finally { Remove-Item -LiteralPath $file }
         return
@@ -209,12 +235,13 @@ function Install-Overlord {
             $prompt = $env:GIT_TERMINAL_PROMPT
             try {
                 $env:GIT_TERMINAL_PROMPT = '0'
-                $probe = Start-Process git.exe -ArgumentList "-c credential.helper= ls-remote --exit-code $repo refs/heads/main" -NoNewWindow -PassThru -Wait
+                $probe = Start-Process git.exe -ArgumentList "-c credential.helper= ls-remote --exit-code $repo refs/heads/$branch" -NoNewWindow -PassThru -Wait
+                if ($probe.ExitCode -eq 2) { throw "Branch $branch does not exist on GitHub." }
                 if ($probe.ExitCode -ne 0) { $repo = 'git@github.com:bucs-fan813/Overlord-AI.git' }
             } finally { $env:GIT_TERMINAL_PROMPT = $prompt }
             $stage = "$dest.partial.$([guid]::NewGuid())"
             try {
-                Invoke-Tool git.exe clone --branch main $repo $stage
+                Invoke-Tool git.exe clone --branch $branch $repo $stage
                 [IO.Directory]::Move($stage, $dest)
             } finally {
                 if (Test-Path -LiteralPath $stage) { Remove-Item -Recurse -Force -LiteralPath $stage }
@@ -222,11 +249,11 @@ function Install-Overlord {
         }
         Set-Location -LiteralPath $dest
         if ($update) {
-            Invoke-Tool git.exe fetch origin main
+            Invoke-Tool git.exe fetch origin "refs/heads/$branch"
             Invoke-Tool git.exe merge-base --is-ancestor HEAD FETCH_HEAD
             Invoke-Tool git.exe merge --ff-only FETCH_HEAD
         }
-        if (!(Test-Path scripts/reconcile.py)) { throw 'This checkout predates the installer. Update to compatible main first.' }
+        if (!(Test-Path scripts/reconcile.py)) { throw 'This checkout predates the installer. Choose a branch with installer support.' }
         Invoke-StudioWindowsBuild
         Write-Host "Studio ready in $dest. Repeat the same command to reuse your settings."
         if ($start) {
