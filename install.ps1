@@ -50,6 +50,10 @@ function Install-Overlord {
     if ($localSource -and $branchSet) { throw '--local cannot select a Git branch.' }
     if ($wslUser -and $engine -ne 'wsl') { throw '--wsl-user requires --engine=wsl.' }
     if ($createWslUser -and !$wslUser) { throw '--create-wsl-user requires --wsl-user=NAME.' }
+    if ($wslUser -ceq 'root') {
+        if ($createWslUser) { throw 'Do not combine --create-wsl-user with --wsl-user=root.' }
+        $bashArgs += '--wsl-user=root'
+    }
     $ubuntu = @('-d','Ubuntu')
     if ($wslUser) { $ubuntu += @('--user', $wslUser) }
     if ($localSource -and $update) { throw '--local cannot update from Git.' }
@@ -218,9 +222,10 @@ function Install-Overlord {
                 }
             }
             $uid = Invoke-Tool wsl.exe @ubuntu --exec id -u
-            if ($uid -eq '0') {
-                throw 'Ubuntu is running as root. Use --wsl-user=NAME with an existing regular Ubuntu account.'
+            if ($uid -eq '0' -and $wslUser -cne 'root') {
+                throw 'Ubuntu is running as root. Select a regular account or explicitly pass --wsl-user=root.'
             }
+            if ($wslUser -ceq 'root' -and $uid -ne '0') { throw 'Expected Ubuntu root (UID 0).' }
             $kernel = Invoke-Tool wsl.exe @ubuntu --exec uname -r
             if ($kernel -notmatch 'WSL2') {
                 throw 'Ubuntu needs WSL 2. Back up your Linux files, then run wsl --set-version Ubuntu 2.'

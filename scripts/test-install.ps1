@@ -47,6 +47,18 @@
     } catch {
         if ($_.Exception.Message -notlike '*running as root*') { throw }
     }
+    $script:calls = @()
+    Install-Overlord --engine=wsl --wsl-user=root --branch=feat/test --port=8870 --start
+    if (!($script:calls -like 'wsl -d Ubuntu --user root --exec bash * --wsl-user=root')) {
+        throw 'Explicit WSL root was not forwarded'
+    }
+    try {
+        Install-Overlord --engine=wsl --wsl-user=root --create-wsl-user
+        throw 'Unexpected account creation request'
+    } catch {
+        if ($_.Exception.Message -notlike '*Do not combine*') { throw }
+    }
+    if ($script:calls -like '*useradd*') { throw 'Unexpected account creation' }
     $script:root = $false
     $script:calls = @()
     Install-Overlord --engine=wsl --wsl-user=example --branch=feat/test --install-dir=/home/example/Studio --test --start

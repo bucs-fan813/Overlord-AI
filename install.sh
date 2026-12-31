@@ -12,6 +12,7 @@ Install or reuse Studio (default ~/Overlord-AI). Existing source is unchanged by
 --dry-run shows planned actions without installing or starting anything.
 --test runs both test suites. --start runs the server in this terminal.
 --port and --data-dir apply to this launch only and require --start.
+In WSL only, --wsl-user=root explicitly allows installation and startup as root.
 Use install.ps1 for native Windows or to set up WSL from PowerShell.
 HELP
 }
@@ -46,6 +47,13 @@ prepare_host() {
     esac
     [[ -z $engine || $engine == "$host" || ($engine == linux && $host == wsl) ]] ||
         fail "This host is $host. Select the matching engine."
+    if [[ $root_requested == yes ]]; then
+        [[ $host == wsl && ${engine:-wsl} == wsl && $EUID == 0 ]] ||
+            fail '--wsl-user=root requires a WSL root shell.'
+        echo 'Running the installer, package scripts and Studio as WSL root.' >&2
+    elif (( EUID == 0 )); then
+        fail 'Run as your regular user or explicitly select --wsl-user=root in WSL.'
+    fi
     if [[ $host == mac ]]; then
         if ! xcode-select -p >/dev/null 2>&1; then
             xcode-select --install
@@ -60,9 +68,13 @@ prepare_host() {
         fi
     done
     if (( ${#missing[@]} )); then
-        command -v sudo >/dev/null || fail "Ask an administrator to install: ${missing[*]}"
-        sudo apt-get update
-        sudo apt-get install -y "${missing[@]}"
+        local apt=(apt-get)
+        if (( EUID != 0 )); then
+            command -v sudo >/dev/null || fail "Ask an administrator to install: ${missing[*]}"
+            apt=(sudo apt-get)
+        fi
+        "${apt[@]}" update
+        "${apt[@]}" install -y "${missing[@]}"
     fi
 }
 
@@ -137,6 +149,7 @@ PYTHON
 
 main() {
     local dest="$HOME/Overlord-AI" port="" data="" tests=no start=no arg tool
+    local root_requested=no
     local repo branch=main branch_set=no engine="" update=no repair=no dry=no local_source=no
     local -a flags=()
     for arg in "$@"; do
@@ -149,6 +162,7 @@ main() {
                    $branch != */.* && $branch != *.lock && $branch != *.lock/* && $branch != */ &&
                    $branch != *. && $branch != HEAD ]] || fail 'Invalid branch name.'
                 ;;
+            --wsl-user=root) root_requested=yes ;;
             --engine=linux|--engine=wsl|--engine=mac) engine=${arg#*=} ;;
             --engine=windows) fail 'Run Install-Overlord --engine=windows in PowerShell.' ;;
             --install-dir=/*) dest=${arg#*=} ;;
@@ -203,7 +217,6 @@ main() {
         if [[ $start == yes ]]; then echo "Ensure Studio on port ${port:-8770} with ${data:-$HOME/.overwatch-studio}"; fi
         return 0
     fi
-    (( EUID != 0 )) || fail 'Run as your regular user without sudo.'
     prepare_host
     for tool in git python3 curl tar; do
         command -v "$tool" >/dev/null || fail "Missing $tool."
