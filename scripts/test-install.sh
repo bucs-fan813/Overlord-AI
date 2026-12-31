@@ -11,6 +11,16 @@ for option in --no-login --branch=.. --branch=/bad --branch=-oops --branch=test.
         exit 1
     fi
 done
+# Detection wins even over malformed flags and works with SSH-style stdin.
+for mode in direct stdin; do
+    if [[ $mode == direct ]]; then
+        summary=$(bash "$installer" --bad --start --detect --update)
+    else
+        summary=$(bash -s -- --help --detect < "$installer")
+    fi
+    [[ $summary != *$'\n'* && $summary == *" GB memory // "*" GB free disk // "* ]]
+    [[ $summary =~ (10|[0-9])[.][0-9]{2}[[:space:]]\((Estimated|Verified)\)$ ]]
+done
 # Exercise both transports without network access or credentials.
 (
     # shellcheck source=install.sh

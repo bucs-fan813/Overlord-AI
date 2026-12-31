@@ -4,6 +4,59 @@ Choose one command for your computer. Each command sets up Studio in your home f
 
 The public installer requires no GitHub account or token. Review [install.sh](../install.sh) or [install.ps1](../install.ps1) before running remote code. The standard commands require both installers on `main`. To try a pull request before it merges, [test a branch](#test-a-branch).
 
+## Compare local model capacity
+
+Run `--detect` on the machine you want to measure. It ignores all other options, including installation, update and launch flags. It never opens SSH connections, starts a service, installs software or downloads models. PowerShell checks Windows. Run Bash inside WSL for a separate WSL assessment.
+
+From a checkout on Windows:
+
+```powershell
+Get-Content -Raw .\install.ps1 | Invoke-Expression
+Install-Overlord --detect
+```
+
+From a Bash checkout:
+
+```bash
+bash install.sh --detect
+```
+
+Example output:
+
+```text
+🧠 32 GB memory // 💾 406 GB free disk // ⭐ 4.48 (Verified)
+```
+
+- **Estimated** works before you install Magnitude. It reads system memory and free space on the home drive, then checks 15 bundled Magnitude 0.3.60 profiles. It also runs when the service is stopped or still assessing models. Bash needs standard system tools, including awk, but no Python for this mode.
+- **Verified** means the local Magnitude CLI returned a complete assessment and recommendations. Bash uses Python 3 to parse these. Speed is still a prediction, not a benchmark. The disk value comes from the model storage volume.
+- **Error** means the system resources could not be read. A zero score with another label means no eligible models were found in that assessment.
+
+Compare hosts using the **same mode**. Memory uses binary units and disk uses decimal GB, matching the desktop display. WSL reports guest capacity and virtual free disk space, which can exceed physical space. Linux estimates respect visible cgroup v2 memory limits. Neither mode changes the machine or contacts another host for hardware checks.
+
+### How the score works
+
+This is an Overlord score. Offline estimates allow one of each bundled model at its reference settings if the storage and memory requirements fit. They count the model as resident if RAM also covers any streamed weights, and SSD-streamed otherwise. They award no speed points and make no predictions about GPU placement or RAM streaming. The maximum offline score is 5.75. This is a capacity screen, not a guarantee that an engine supports the device.
+
+Verified mode uses Magnitude's hardware report, recommended variants and installed models. Compare results with the same Magnitude version and settings. Each model is considered individually, without assuming simultaneous loading.
+
+- Memory contributes up to 1 point at 64 GiB. Free model storage contributes up to 1 point at 512 GB.
+- Only models assessed as fitting count. A new download must fit in free space. Already installed files need no second copy. A base model counts once, preferring its recommended variant.
+- Each of the best 20 distinct models contributes up to 0.25 points for coverage and 0.15 for speed. Speed scales linearly to 30 estimated tokens per second, using the sample nearest 25,000 context tokens. Empty slots contribute zero, so extra slow options cannot lower the score.
+- Multiply each model's contribution by 1 for fully resident weights, 0.70 for RAM streaming or 0.35 for SSD streaming. Disk streaming takes precedence. An SSD lookup table alone is not streaming.
+- Scores round to two decimals. A nonempty result stays between 0.01 and 9.99 unless every ID in the completed local assessment can be accounted for and runs fully resident. That earns 10.00. The CLI often exposes only a subset, so a perfect shortlist alone cannot establish a perfect score. This check covers the local catalog, not every file on Hugging Face.
+
+### Run detection directly from the orchestration branch
+
+Review the bootstrap before you execute remote code. Only fetching the script requires GitHub access.
+
+```powershell
+$b='feat/ai-orchestration'; irm "https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/$b/install.ps1?$(Get-Random)" -ErrorAction Stop | iex; Install-Overlord --detect
+```
+
+```bash
+b=feat/ai-orchestration; bash <(curl -fsSL "https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/$b/install.sh") --detect
+```
+
 ## Test a branch
 
 Use the same branch in the download URL and the installer arguments. Only run code from a branch you trust. This PowerShell example tests the installer branch in Ubuntu on WSL. For native Windows, replace `--engine=wsl` with `--engine=windows`.
@@ -224,8 +277,8 @@ Use a separate data directory and admin key for each instance. Each local worker
 
 1. Install [Magnitude Desktop or the CLI](https://github.com/magnitudedev/magnitude#get-started) in the same environment as Studio. For native Windows use the Windows build. For WSL use the Linux CLI inside the same distribution. Restart Studio after adding the CLI to PATH.
 2. Open **Models** or the setup panel in a new chat. Choose **Start and connect** if Studio sees the CLI. If you already opened Desktop or started `magnitude serve`, choose **Connect Magnitude**. Studio uses only `127.0.0.1:10100`. Keep both programs in the same network namespace.
-3. Choose **Recommend models** with the CLI, or **Open Magnitude** to see hardware recommendations. Check license terms, disk space on Magnitude’s storage drive and download size. Download one chat model there. The CLI alternative is `magnitude models recommend` followed by `magnitude models pull MODEL_ID` using the exact ID. Recommendations and downloads may require internet access.
-4. Within a few seconds of the model appearing in Magnitude's inference API, select it and choose **Test chat** on Studio’s Models page. Check **Jobs** for progress and **Recent** for the greeting. The first request may take longer while Magnitude loads the model.
+3. Choose **Manage models in Magnitude** for recommendations and downloads. Check license terms, disk space on Magnitude’s storage drive and download size. Download one chat model there. The CLI alternative is `magnitude models recommend` followed by `magnitude models pull MODEL_ID` using the exact ID. Recommendations and downloads may require internet access.
+4. In Studio, choose the model under **Default for Chat** and select **Open Chat**. For a test greeting, expand **Connection settings and diagnostics** and select **Test** followed by the model name. The first request may take longer while Magnitude loads the model.
 
 Studio remembers the connection in its data directory. If the service stops, restart it and select **Refresh**. **Disconnect** removes the integration without deleting model files. A CLI service started by Studio stops when Studio exits normally. Desktop and independently started services stay open.
 

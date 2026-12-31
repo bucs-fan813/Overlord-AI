@@ -9,6 +9,10 @@
         Get-Content -Raw .\install.sh
     }
     Install-Overlord --help
+    $summary = @(Install-Overlord --bad --start --detect --update)
+    if ($summary.Count -ne 1 -or $summary[0] -notmatch ' GB memory // .* GB free disk // .* (10|[0-9])[.][0-9]{2} \((Estimated|Verified)\)$') {
+        throw "Unexpected detection output: $summary"
+    }
     foreach ($option in '--no-login','--create-wsl-user','--wsl-user=-bad','--engine=invalid','--branch=..','--branch=/bad','--branch=-oops','--branch=test.lock','--branch=foo//bar','--port=0','--port=65536','--install-dir=relative','--data-dir=relative') {
         $rejected = $false
         try { Install-Overlord $option } catch { $rejected = $true }

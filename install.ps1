@@ -1,6 +1,130 @@
 # Load with "irm .../install.ps1 | iex" or dot-source this file.
 function Install-Overlord {
     $ErrorActionPreference = 'Stop'
+    if ($args -contains '--detect') {
+        function Get-OfflineScore($ramBytes, $diskBytes) {
+            # Magnitude 0.3.60 snapshot: base, storage MB, working memory MB, streamed MB.
+            $catalog = @'
+lfm3-1.7b 1050 3393 0
+qwen3.5-4b 4352 11613 0
+gemma-4-12b-it-qat 7146 12589 0
+nemotron-3.5-bolt-e4b 7909 7256 0
+qwen3.8-27b 10191 17641 0
+muse-glimmer-1.5-30b 10552 16238 0
+inkling-2-mini 11425 17201 0
+qwen3.6-35b-a3b 13899 17790 3524
+qwen4-35b-a3b 23760 16968 0
+nemotron-3.5-bolt-74b-a9b 24751 17807 13021
+mistral-5-nano-95b 33058 17535 20764
+nemotron-3.5-super-vl-120b-a12b 67496 17787 53832
+qwen3.8-flash-next 70118 17759 31519
+inkling-2-small 191245 17193 180885
+deepseek-v4.1-flash 249752 17677 128221
+'@
+            $credits = 0.0
+            foreach ($row in ($catalog -split '\r?\n')) {
+                $name, $size, $working, $spill = $row -split ' '
+                if ([double]$size*1e6 -gt $diskBytes -or [double]$working*1e6 -gt $ramBytes) { continue }
+                if (([double]$working + [double]$spill)*1e6 -le $ramBytes) { $credits += 1 }
+                else { $credits += 0.35 }
+            }
+            if (!$credits) { return 0.0 }
+            $points = $credits/4 + [Math]::Min(1.0,$ramBytes/64GB) + [Math]::Min(1.0,$diskBytes/512e9)
+            return [Math]::Floor($points*100+0.5)/100
+        }
+        $mode = 'Verified'
+        $memory = $disk = $null
+        $score = 0.0
+        try {
+            $cli = (Get-Command magnitude.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+            if (!$cli) {
+                $cli = @("$HOME\.magnitude\bin\magnitude.exe", "$env:LOCALAPPDATA\Programs\Magnitude\resources\magnitude.exe") |
+                    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+            }
+            if (!$cli) { throw 'Missing CLI' }
+            function Read-MagnitudeJson {
+                $lines = & $cli @args --json 2>$null
+                if ($LASTEXITCODE -ne 0) { throw 'CLI failed' }
+                ($lines -join "`n") | ConvertFrom-Json
+            }
+            $hw = (Read-MagnitudeJson hardware).hardware
+            if (!$hw.totalSystemMemoryBytes -or $null -eq $hw.modelStorage.freeBytes -or $hw.modelStorage.freeBytes -lt 0) { throw 'Invalid hardware' }
+            $memory = $hw.totalSystemMemoryBytes
+            $disk = $hw.modelStorage.freeBytes
+            $listing = Read-MagnitudeJson models list --all
+            $recs = Read-MagnitudeJson models recommend --limit 1000
+            $progress = $listing.preparation.assessment
+            $total = $progress.totalModels
+            if ($listing.initializing -or $recs.initializing -or !$progress.complete -or $total -le 0 -or $progress.settledModels -ne $total -or $null -eq $recs.models) { throw 'Incomplete assessment' }
+
+            $installed = @{}
+            $bases = @{}
+            $candidates = @(
+                foreach ($row in $recs.models) {
+                    $bases[$row.model.modelId] = $row.base
+                    foreach ($variant in $row.rungs) { $bases[$variant] = $row.base }
+                    $row.model
+                }
+                foreach ($m in $listing.models) {
+                    if ($m.acquisitionState._tag -eq 'Installed') {
+                        $installed[$m.modelId] = $true
+                        $m
+                    }
+                }
+            )
+            $seen = @{}
+            $resident = @{}
+            $picks = @{}
+            $credits = @()
+            foreach ($variant in $bases.Keys) { $seen[$variant] = $true }
+            foreach ($m in $candidates) {
+                $id = $m.modelId
+                $seen[$id] = $true
+                $base = $bases[$id]
+                if (!$base) { $base = $m.explore.groupId }
+                if (!$base) { $base = $id }
+                $a = $m.servingState.assessment
+                if (!$a._tag) { throw 'Missing assessment' }
+                if ($a._tag -ne 'Fits' -or (!$installed[$id] -and $m.storageBytes -gt $disk)) { continue }
+                $p = $a.placement
+                if ($null -eq $p.diskBytes -or $null -eq $p.hostBytes) { throw 'Missing placement' }
+                # A lookup table on disk does not imply streamed weights.
+                if ($p.diskBytes -gt 0) { $weight = 0.35 }
+                elseif ($p.hostBytes -gt 0) { $weight = 0.70 }
+                elseif ($a.residency._tag -eq 'Resident') { $weight = 1.0; $resident[$id] = $true }
+                else { throw 'Unknown placement' }
+                if ($picks[$base]) { continue }
+                $sample = $a.residency.performance.samples | Sort-Object { [Math]::Abs([double]$_.contextTokens-25000) } | Select-Object -First 1
+                if ($null -eq $sample.estimatedTokensPerSecond -or $sample.estimatedTokensPerSecond -lt 0) { throw 'Missing speed' }
+                $credits += $weight * (5 + 3*[Math]::Min(1.0,$sample.estimatedTokensPerSecond/30))
+                $picks[$base] = $true
+            }
+            $n = $picks.Count
+            if ($resident.Count -eq $total -and $seen.Count -eq $total) { $score = 10.0 }
+            elseif ($n) {
+                # Average over the same 20 slots as install.sh, counting empty slots as zero.
+                $best = ($credits | Sort-Object -Descending | Select-Object -First 20 | Measure-Object -Sum).Sum
+                $points = $best/20 + [Math]::Min(1.0,$memory/64GB) + [Math]::Min(1.0,$disk/512e9)
+                $score = [Math]::Max(0.01,[Math]::Min(9.99,[Math]::Floor($points*100+0.5)/100))
+            }
+        } catch {
+            try {
+                $memory = (Get-CimInstance Win32_PhysicalMemory | Measure-Object Capacity -Sum).Sum
+                $disk = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($HOME)).AvailableFreeSpace
+                if (!$memory -or $null -eq $disk -or $disk -lt 0) { throw 'Invalid hardware' }
+                $score = Get-OfflineScore $memory $disk
+                $mode = 'Estimated'
+            } catch {
+                $score = 0.0
+                $mode = 'Error'
+            }
+        }
+        $ramText = if ($memory) { [Math]::Floor($memory/1GB+0.5) } else { '?' }
+        $diskText = if ($null -ne $disk) { [Math]::Floor($disk/1e9+0.5) } else { '?' }
+        $icons = @([char]::ConvertFromUtf32(0x1F9E0),[char]::ConvertFromUtf32(0x1F4BE),[char]0x2B50)
+        '{0} {1} GB memory // {2} {3} GB free disk // {4} {5} ({6})' -f $icons[0],$ramText,$icons[1],$diskText,$icons[2],$score.ToString('F2',[cultureinfo]::InvariantCulture),$mode
+        return
+    }
     $engine = 'wsl'
     $branch = 'main'
     $branchSet = $false
@@ -43,6 +167,7 @@ function Install-Overlord {
             '^--no-login$' { $noLogin = $true }
             '^--start$' { $start = $true }
             '^--help$' {
+                Write-Output 'Install-Overlord --detect (read-only Windows hardware summary, ignores other options)'
                 Write-Output 'Install-Overlord --engine=wsl|windows|linux|mac [--branch=main] [--wsl-user=NAME [--create-wsl-user]] [--install-dir=PATH] [--data-dir=PATH] [--port=8770] [--test] [--start [--no-login]] [--dry-run] [--repair] [--rebuild] [--update | --local]'
                 return
             }
