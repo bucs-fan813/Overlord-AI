@@ -21,4 +21,4 @@ The Enhance workflow is the first consumer. It can use Magnitude or local llama.
 4. Introduce agents as bounded workflow steps with tool permissions, time and cost limits, and approval for external actions.
 5. Extend the workflow editor with typed inputs, reusable steps and per-step retries. Preserve a record of each input, provider, model and output.
 
-The installer branch remains the pre-refactor checkpoint. This milestone requires no database migration. Stop Studio before switching checkouts that share a data directory.
+This milestone requires no database migration. If you installed a preview, follow the [steps for moving to main](INSTALL.md#move-a-preview-installation-to-main) before switching checkouts.

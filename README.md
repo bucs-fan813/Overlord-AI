@@ -4,8 +4,9 @@
 
 <p align="center">
   <a href="docs/INSTALL.md"><strong>Install Studio</strong></a> &nbsp; / &nbsp;
-  <a href="docs/INSTALL.md#test-a-branch">Test a branch</a> &nbsp; / &nbsp;
+  <a href="docs/INSTALL.md#compare-local-model-capacity">Check hardware</a> &nbsp; / &nbsp;
   <a href="docs/ARCHITECTURE.md">Architecture</a> &nbsp; / &nbsp;
+  <a href="docs/ORCHESTRATION.md">Orchestration</a> &nbsp; / &nbsp;
   <a href="docs/INSTALL.md#validation">Known limitations</a>
 </p>
 
@@ -13,9 +14,15 @@ Overwatch Studio is a self-hosted workspace for writing and making images with l
 
 ## Launch Studio
 
+Start with the [read-only hardware check](docs/INSTALL.md#compare-local-model-capacity) to estimate model capacity before installing anything.
+
 Choose your one-line installer for [Windows or WSL](docs/INSTALL.md#windows), [Linux](docs/INSTALL.md#linux), or [macOS](docs/INSTALL.md#macos). Then [verify your first run](docs/INSTALL.md#verify-the-first-run).
 
-**Bring your own models.** To generate text or images, install an inference engine and model weights separately and register a compatible worker. [Try CPU inference](docs/INSTALL.md#optional-cpu-inference) to get started. The optional Compose build is untested.
+**Chat** · [Connect Magnitude](docs/INSTALL.md#local-chat-with-magnitude) to use your downloaded chat models. Choose a default in Studio and open Chat.
+
+**Images** · [Set up CPU inference](docs/INSTALL.md#optional-cpu-inference) for SD Turbo images or llama.cpp chat. Studio includes a local worker. The optional Compose build is untested.
+
+**Preview users** · [Move an existing preview to main](docs/INSTALL.md#move-a-preview-installation-to-main) after a merge. Contributors can [test a branch](docs/INSTALL.md#test-a-branch) in a separate checkout.
 
 > [!IMPORTANT]
 > Keep Studio private. By default, you need an administrator key to sign in. For a [local trial without a key](docs/INSTALL.md#temporary-key-free-access), anyone who can reach the local port gets administrator access.
@@ -26,7 +33,7 @@ Choose your one-line installer for [Windows or WSL](docs/INSTALL.md#windows), [L
 
 *Fresh workspace in temporary key-free mode.*
 
-| In v0.1.0 | What you can do |
+| Workspace | What you can do |
 | --- | --- |
 | **Chat** | Ask a question or draft a scene. Each prompt stands alone, so include any context you want the model to use. |
 | **Images** | Generate an image locally, browse your gallery, and review past jobs. |

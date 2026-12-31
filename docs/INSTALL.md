@@ -1,8 +1,8 @@
 # Install Overwatch Studio
 
-Choose one command for your computer. Each command sets up Studio in your home folder, runs the tests and starts the server. Repeat the same command to resume setup or start Studio again. Engines and models for Chat and Images are [optional downloads](#optional-cpu-inference).
+Choose one command for your computer. Each command sets up Studio in your home folder, runs the tests and starts the server. Repeat the same command to resume setup or start Studio again. For inference, [connect Magnitude](#local-chat-with-magnitude) or [install a CPU engine and model](#optional-cpu-inference).
 
-The public installer requires no GitHub account or token. Review [install.sh](../install.sh) or [install.ps1](../install.ps1) before running remote code. The standard commands require both installers on `main`. To try a pull request before it merges, [test a branch](#test-a-branch).
+The public installer requires no GitHub account or token. Review [install.sh](../install.sh) or [install.ps1](../install.ps1) before running remote code. The standard commands fetch the published installers from `main`. For an unmerged change, [test its branch](#test-a-branch) or run the scripts from a trusted checkout of that branch.
 
 ## Compare local model capacity
 
@@ -45,33 +45,49 @@ Verified mode uses Magnitude's hardware report, recommended variants and install
 - Multiply each model's contribution by 1 for fully resident weights, 0.70 for RAM streaming or 0.35 for SSD streaming. Disk streaming takes precedence. An SSD lookup table alone is not streaming.
 - Scores round to two decimals. A nonempty result stays between 0.01 and 9.99 unless every ID in the completed local assessment can be accounted for and runs fully resident. That earns 10.00. The CLI often exposes only a subset, so a perfect shortlist alone cannot establish a perfect score. This check covers the local catalog, not every file on Hugging Face.
 
-### Run detection directly from the orchestration branch
+### Run detection from main
 
-Review the bootstrap before you execute remote code. Only fetching the script requires GitHub access.
+Only the script download requires GitHub access. You can also use the checkout commands above.
 
 ```powershell
-$b='feat/ai-orchestration'; irm "https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/$b/install.ps1?$(Get-Random)" -ErrorAction Stop | iex; Install-Overlord --detect
+irm https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/main/install.ps1 -ErrorAction Stop | iex; Install-Overlord --detect
 ```
 
 ```bash
-b=feat/ai-orchestration; bash <(curl -fsSL "https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/$b/install.sh") --detect
+bash <(curl -fsSL https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/main/install.sh) --detect
 ```
 
 ## Test a branch
 
-Use the same branch in the download URL and the installer arguments. Only run code from a branch you trust. This PowerShell example tests the installer branch in Ubuntu on WSL. For native Windows, replace `--engine=wsl` with `--engine=windows`.
+For contributors testing an open pull request, use the name of a trusted branch in this repository. These examples use the same branch for the installer and checkout. They keep preview files and data separate from a standard installation.
+
+In PowerShell for Ubuntu on WSL, supply absolute Linux paths for the selected Ubuntu account.
 
 ```powershell
-$b='feat/repeatable-studio-installers'; irm "https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/$b/install.ps1?$(Get-Random)" -ErrorAction Stop | iex; Install-Overlord --engine=wsl --branch=$b --port=8870 --test --start
+$b = Read-Host 'Branch to test'
+$preview = Read-Host 'Absolute Linux path for a new preview checkout'
+irm "https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/$b/install.ps1?$(Get-Random)" -ErrorAction Stop | iex
+Install-Overlord --engine=wsl --branch=$b --install-dir="$preview" --data-dir="$preview-data" --port=8870 --test --start
 ```
 
-In Bash, run the following command from Ubuntu, Debian or macOS.
+In Bash on Linux, WSL or macOS:
 
 ```bash
-b=feat/repeatable-studio-installers; bash <(curl -fsSL "https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/$b/install.sh") --branch="$b" --port=8870 --test --start
+read -r -p 'Branch to test: ' b
+preview="$HOME/Overlord-AI-preview"
+bash <(curl -fsSL "https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/$b/install.sh") --branch="$b" --install-dir="$preview" --data-dir="$preview-data" --port=8870 --test --start
 ```
 
-Open http://127.0.0.1:8870/ after startup. Changing the port alone still uses your default data. If you already use Studio, choose separate `--install-dir` and `--data-dir` paths. Repeat the branch argument on later runs. The installer refuses to switch an existing checkout to another branch.
+Open http://127.0.0.1:8870/ after startup. Repeat the same branch and paths on later runs. To test another branch, choose a new preview path. To check hardware only, use the branch URL with `--detect` as the sole installer argument.
+
+## Move a preview installation to main
+
+After the pull request merges, use the commands for your operating system below. A squash merge gives the changes a new commit on `main`. The installer never switches branches in an existing checkout, and `--update` only fast-forwards the selected branch.
+
+1. Stop the preview and [back up its data and keys](#rollback). Keep the preview checkout until you have verified the new installation.
+2. Use the standard installer without `--branch`. If the preview occupies the default installation directory, choose a fresh absolute `--install-dir` for `main`.
+3. To keep your projects and keys, supply the previous `--data-dir` and `--port` with `--start` on the same operating system. Only one instance should use that data directory at a time.
+4. [Verify the first run](#verify-the-first-run) at your selected port. Repeat your chosen paths when updating or restarting.
 
 ## Windows
 
@@ -170,11 +186,12 @@ irm https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/main/in
 
 | Option | Effect |
 | --- | --- |
+| `--detect` | [Report local model capacity](#compare-local-model-capacity) and exit. All other options are ignored. |
 | `--engine` | Select `linux`, `mac`, `wsl` or `windows`. Bash detects its host. Windows PowerShell defaults to WSL. |
 | `--branch=NAME` | Select a Git branch for setup and updates. Defaults to `main`. Incompatible with `--local`. |
 | `--wsl-user=NAME` | Select an existing Ubuntu account in PowerShell. WSL Bash also accepts explicit `--wsl-user=root`. |
 | `--create-wsl-user` | Create the named Ubuntu user only when missing. Requires a non-root `--wsl-user=NAME`. |
-| `--install-dir` | Create a new folder. The installer stops if it exists. Keep `.tools` and `.venv` in place. |
+| `--install-dir` | Choose a new folder or reuse a checkout on the selected branch. Keep `.tools` and `.venv` in place. |
 | `--data-dir` | Store keys and data outside the checkout. Requires `--start`. |
 | `--port` | Choose a port from 1 to 65535. Requires `--start`. |
 | `--test` | Run frontend and Python tests before launch. |
