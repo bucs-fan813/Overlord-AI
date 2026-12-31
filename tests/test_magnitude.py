@@ -30,7 +30,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         assert self.path == '/inference/v1/models'
-        self.reply({'data':[{'id':'org/Model:Q4'}]})
+        self.reply({'data':[{'id':'org/Model:Q4','name':'Friendly Model (Q4)'}]})
 
     def do_POST(self):
         assert self.path == '/inference/v1/chat/completions'
@@ -47,6 +47,7 @@ with ThreadingHTTPServer(('127.0.0.1',0), Handler) as server:
     api(dict(op='magnitude',enabled=True),'admin')
     state = api(dict(op='state'),'admin')
     m = state['models'][0]
+    assert m['name']=='Friendly Model (Q4)'
     assert m['choices'] == [[C['worker'],'magnitude','language']]
     assert m['sha256'] in state['workers'][0]['available']
     assert 'magnitude' not in api(dict(op='advertise'),'worker')['engines']

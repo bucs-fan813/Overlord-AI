@@ -32,7 +32,7 @@ function SignIn(){
  <button disabled={busy} className="w-full rounded-md bg-primary text-primary-foreground p-3">{busy?'Connecting…':'Unlock Studio'}</button>
  <p role="alert" className="text-sm text-destructive">{error}</p></form></main>
 }
-if(location.hash==='#control'){
+if(['#control','#control/models','#control/engines'].includes(location.hash)){
  document.querySelector('link[rel=stylesheet]')?.remove()
  const sheet=new CSSStyleSheet();sheet.replaceSync(legacyStyle);document.adoptedStyleSheets=[sheet]
  document.body.innerHTML=legacyHtml.split('<body>')[1]!.split('</body>')[0]!

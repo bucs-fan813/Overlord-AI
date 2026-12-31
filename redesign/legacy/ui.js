@@ -1,7 +1,7 @@
 export function control(localKey){
 'use strict';
 const $=id=>document.getElementById(id), pages=['Dashboard','Workspace','Models','Engines','Workers','Assets'];
-let auth='',state,page='Dashboard',url,fetching=false;
+let auth='',state,page=location.hash==='#control/models'?'Models':location.hash==='#control/engines'?'Engines':'Dashboard',url,fetching=false;
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const btn=(label,op,id='',disabled=false)=>`<button data-op="${op}" data-id="${esc(id)}" ${disabled?'disabled':''}>${esc(label)}</button>`;
 const grid=a=>'<div class="grid">'+a.join('')+'</div>';
@@ -19,11 +19,14 @@ function navigate(p){
  document.querySelector('nav').innerHTML=pages.map(n=>btn(n,'page',n).replace('<button','<button class="'+(n===p?'on':'')+'"')).join('');
  $('view').innerHTML='';render(true);
 }
+function modelLabel(id){
+ return state.models.find(m=>m.id===id)?.name || (id.startsWith('magnitude:')?'Magnitude':id);
+}
 function jobs(){
- return '<h2>Job history</h2>'+state.jobs.slice(0,20).map(j=>`<article><div class="row"><strong>${esc(j.request[0].model)}</strong><span>${esc(j.status)} · ${esc(j.progress)}</span></div><small>${esc(j.request[0].prompt.slice(0,120))}</small><div class="actions">${['running','queued'].includes(j.status)?btn('Cancel','cancel',j.id):btn('Retry','retry',j.id)}${j.asset?btn('Preview','preview',j.asset):''}</div></article>`).join('');
+ return '<h2>Job history</h2>'+state.jobs.slice(0,20).map(j=>`<article><div class="row"><strong>${esc(modelLabel(j.request[0].model))}</strong><span>${esc(j.status)} · ${esc(j.progress)}</span></div><small>${esc(j.request[0].prompt.slice(0,120))}</small><div class="actions">${['running','queued'].includes(j.status)?btn('Cancel','cancel',j.id):btn('Retry','retry',j.id)}${j.asset?btn('Preview','preview',j.asset):''}</div></article>`).join('');
 }
 function assetList(a){
- return grid(a.map(x=>`<section class="panel"><small>${esc(x.request.task)} / ${esc(x.engine)} / ${esc(x.request.model)}</small><p>${esc(x.request.prompt.slice(0,130))}</p>${btn('Preview & download','preview',x.id)}</section>`));
+ return grid(a.map(x=>`<section class="panel"><small>${esc(x.request.task)} / ${esc(x.engine)} / ${esc(modelLabel(x.request.model))}</small><p>${esc(x.request.prompt.slice(0,130))}</p>${btn('Preview & download','preview',x.id)}</section>`));
 }
 function render(first=false){
  const {workers,models,assets,jobs:js}=state;

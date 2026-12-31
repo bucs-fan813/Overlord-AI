@@ -1,108 +1,73 @@
-import { MagnitudeSetup } from "./MagnitudeSetup";
+import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/studio/EmptyState";
-import { AVAILABILITY_LABEL, AvailabilityDot, ModelSelect } from "@/components/studio/ModelSelect";
+import { ModelSelect } from "@/components/studio/ModelSelect";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { studio } from "@/services";
-import { useEngines, useModelDefaults, useModels } from "@/services/queries";
-import { AUTO_MODEL, CAPABILITY_LABEL, type TaskKind } from "@/services/types";
-
-const fail = (e: unknown) => toast.error(e instanceof Error ? e.message : "Something went wrong");
-const TASKS: [TaskKind, string][] = [
-  ["chat", "Chat"],
-  ["image", "Images"],
-  ["video", "Video"],
-];
+import { useModelDefaults, useModels } from "@/services/queries";
+import { AUTO_MODEL, modelSupportsTask, type TaskKind } from "@/services/types";
+import { MagnitudeSetup } from "./MagnitudeSetup";
 
 export function ModelsView() {
-  const { data: models, isPending } = useModels();
-  const { data: engines = [] } = useEngines();
+  const { data: models } = useModels();
   const { data: defaults } = useModelDefaults();
-  const setDefault = (task: TaskKind, id: string) =>
-    studio.models.setDefault(task, id).then(() => toast("Default updated"), fail);
+
+  function picker(task: TaskKind) {
+    if (!models || !defaults) return <Skeleton className="h-10" />;
+    if (!models.some(m => m.availability === "ready" && modelSupportsTask(m, task))) return null;
+    const title = task === "chat" ? "Chat" : task === "image" ? "Images" : "Video";
+    return (
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-0 flex-1 basis-56">
+          <label className="mb-2 block text-sm font-medium" htmlFor={task}>Default for {title}</label>
+          <ModelSelect id={task} task={task} includeAuto={task === "chat"} value={defaults[task] ?? AUTO_MODEL}
+            onChange={id => void studio.models.setDefault(task, id).then(
+              () => toast("Default updated"), e => toast.error(e.message)
+            )} className="h-10 w-full text-sm" />
+        </div>
+        <Button asChild className="h-10">
+          <Link to={task === "chat" ? "/" : task === "image" ? "/images" : "/video"}>Open {title}</Link>
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6">
-        <PageHeader
-          title="Models"
-          description="Choose defaults from models active on a compatible worker."
-        />
-
-        <MagnitudeSetup />
-
-        <section className="mt-8 grid gap-4 rounded-lg border bg-surface p-4 sm:grid-cols-3" aria-label="Default models">
-          {TASKS.map(([task, label]) => (
-            <div key={task} className="space-y-2">
-              <Label htmlFor={`default-${task}`}>Default for {label}</Label>
-              <ModelSelect
-                id={`default-${task}`}
-                task={task}
-                includeAuto={task === "chat"}
-                value={defaults?.[task] ?? AUTO_MODEL}
-                onChange={(id) => void setDefault(task, id)}
-                className="h-9 w-full text-sm"
-              />
-            </div>
-          ))}
+      <div className="mx-auto max-w-3xl space-y-5 px-5 py-8">
+        <PageHeader title="Models" description="Choose which models Studio uses for new conversations and creations." />
+        <section className="space-y-5 rounded-xl border bg-surface p-5">
+          <h2 className="font-display text-lg font-semibold">Chat</h2>
+          {picker("chat")}
+          <MagnitudeSetup />
         </section>
+        <section className="space-y-3 rounded-xl border bg-surface p-5">
+          <h2 className="font-display text-lg font-semibold">Images</h2>
+          {picker("image") ?? <ImageSetup />}
+        </section>
+        {picker("video")}
+        <details className="rounded-xl border p-4 text-sm">
+          <summary className="cursor-pointer font-medium">Other engines and workers</summary>
+          <p className="mt-3 text-muted-foreground">Use Studio Controls to check engines, configure workers or activate a model for llama.cpp.</p>
+          <a className="mt-3 inline-block underline" href="/#control" target="_blank" rel="noopener">Open Studio Controls ↗</a>
+        </details>
+      </div>
+    </div>
+  );
+}
 
-        {isPending ? (
-          <Skeleton className="mt-8 h-64 w-full rounded-lg" />
-        ) : (
-          engines.map((engine) => (
-            <section key={engine.id} className="mt-10">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="text-sm font-medium">{engine.name}</h3>
-                <p className="text-xs text-muted-foreground">
-                  {engine.planned ? "Planned" : engine.health === "not-connected" ? "Engine unavailable" : "Ready"} · {engine.note}
-                </p>
-              </div>
-              <ul className="mt-3 divide-y rounded-lg border">
-                {(models ?? [])
-                  .filter((m) => m.engineId === engine.id)
-                  .map((m) => {
-                    const isDefault = defaults?.[engine.kind] === m.id;
-                    return (
-                      <li key={m.id} className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-                        <div className="min-w-0">
-                          <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                            <span className="text-sm font-medium">{m.name}</span>
-                            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                              <AvailabilityDot availability={m.availability} />
-                              {AVAILABILITY_LABEL[m.availability]}
-                            </span>
-                            <span className="font-mono text-xs text-muted-foreground">{m.footprint}</span>
-                          </p>
-                          <p className="mt-1 text-sm text-muted-foreground">{m.summary}</p>
-                          <p className="mt-2 text-xs text-muted-foreground">
-                            {m.capabilities.map((c) => CAPABILITY_LABEL[c]).join(" · ")}
-                            <span className="mx-2">|</span>
-                            {m.input.join(", ")} → {m.output.join(", ")}
-                          </p>
-                        </div>
-                        {engine.planned ? <span className="text-xs text-muted-foreground">Planned engine</span> : m.availability !== "ready" ? (
-                          <Button asChild variant="outline" size="sm">
-                            <a href="/#control" target="_blank" rel="noopener">Open Controls ↗</a>
-                          </Button>
-                        ) : (
-                        <Button
-                          variant={isDefault ? "secondary" : "outline"}
-                          size="sm"
-                          disabled={isDefault} onClick={() => void setDefault(engine.kind, m.id)}
-                        >
-                          {isDefault ? "Selected" : "Select"}
-                        </Button>
-                        )}
-                      </li>
-                    );
-                  })}
-              </ul>
-            </section>
-          ))
-        )}
+export function ImageSetup() {
+  return (
+    <div className="space-y-4 text-sm">
+      <p className="text-muted-foreground">Magnitude handles chat. To create images here, set up an image engine in Studio Controls.</p>
+      <ol className="list-decimal space-y-2 pl-5">
+        <li>Check that the <strong>sd</strong> engine is ready. If it’s missing, install <code>sd-cli</code> and restart Studio.</li>
+        <li>In Models, review the SD Turbo license, then choose Download and Activate.</li>
+      </ol>
+      <div className="flex flex-wrap gap-2">
+        <Button asChild size="sm"><a href="/#control/engines" target="_blank" rel="noopener">Check engines ↗</a></Button>
+        <Button asChild size="sm" variant="outline"><a href="/#control/models" target="_blank" rel="noopener">Manage image models ↗</a></Button>
       </div>
     </div>
   );

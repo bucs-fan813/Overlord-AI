@@ -106,7 +106,10 @@ class Magnitude:
                     # Identity of the service entry, never a verified file checksum.
                     digest = hashlib.sha256(('magnitude:' + name).encode()).hexdigest()
                     key = 'magnitude:' + digest
-                    models[key] = dict(id=key, name=name, revision=name, sha256=digest,
+                    label = entry.get('name')
+                    if not isinstance(label, str) or not label.strip() or not label.isprintable() or label == name:
+                        label = name.rsplit('/', 1)[-1].removesuffix('.gguf') or name
+                    models[key] = dict(id=key, name=label.strip(), revision=name, sha256=digest,
                                        tasks=['language'], engines=['magnitude'], active=True,
                                        installed=True, architecture='Magnitude', precision='managed', size=0)
                 self.error = None
@@ -128,7 +131,7 @@ class Magnitude:
     def run(self, engine, model, path, prompt, params, out, progress):
         progress('Loading and generating in Magnitude')
         result = self.request('chat/completions', dict(
-            model=model['name'], messages=[dict(role='user', content=prompt)],
+            model=model['revision'], messages=[dict(role='user', content=prompt)],
             max_tokens=params['max_tokens'], stream=False))
         try:
             text = result['choices'][0]['message']['content']

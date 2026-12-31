@@ -8,7 +8,7 @@ import { timeAgo } from "@/lib/format";
 import { inspectedAsset } from "@/lib/studio-ui";
 import { cn } from "@/lib/utils";
 import { studio } from "@/services";
-import { useJobs } from "@/services/queries";
+import { useJobs, useModels } from "@/services/queries";
 import { isJobActive, type Job, type JobStatus } from "@/services/types";
 
 const fail = (e: unknown) => toast.error(e instanceof Error ? e.message : "Something went wrong");
@@ -21,6 +21,7 @@ const STATUS: Record<JobStatus, [label: string, dot: string]> = {
 };
 
 function JobRow({ job }: { job: Job }) {
+  const { data: models } = useModels();
   const [label, dot] = STATUS[job.status];
   const result = job.resultAssetIds[0];
   return (
@@ -33,7 +34,7 @@ function JobRow({ job }: { job: Job }) {
             {label}
           </span>
           <span className="capitalize">{job.kind}</span>
-          <span>{job.modelId}</span>
+          <span>{models?.find(m => m.id === job.modelId)?.name ?? (job.modelId.startsWith("magnitude:") ? "Magnitude" : job.modelId)}</span>
           <span>{timeAgo(job.createdAt)}</span>
         </p>
         {job.note ? <p className="mt-1 truncate text-xs text-muted-foreground">{job.note}</p> : null}
