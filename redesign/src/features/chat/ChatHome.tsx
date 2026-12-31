@@ -1,11 +1,11 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowUpRight, MessageSquare } from "lucide-react";
+import { MessageSquare } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import harborRaw from "@/assets/samples/harbor-dusk.jpg";
 import amberRaw from "@/assets/samples/amber-bottle.jpg";
 import ceramicistRaw from "@/assets/samples/ceramicist-portrait.jpg";
-import cabinRaw from "@/assets/samples/snow-cabin.jpg";
+
 import { ApertureMark } from "@/components/shell/Wordmark";
 import { PromptComposer, type ComposerAttachment } from "@/components/studio/PromptComposer";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -14,14 +14,15 @@ import { activeProjectPref } from "@/lib/studio-ui";
 import { studio } from "@/services";
 import { useConversations, useModelDefaults } from "@/services/queries";
 import { AUTO_MODEL, type ToolMode } from "@/services/types";
+import { MagnitudeSetup } from "../models/MagnitudeSetup";
 import { ChatControls } from "./ChatControls";
 import { newSessionSignal } from "./chat-ui";
 
-const [amber,cabin,ceramicist,harbor]=[amberRaw,cabinRaw,ceramicistRaw,harborRaw].map(data=>{
+const [amber,ceramicist,harbor]=[amberRaw,ceramicistRaw,harborRaw].map(data=>{
  if (!data.startsWith("data:")) return data
  const bytes=Uint8Array.from(atob(data.split(",")[1]!),c=>c.charCodeAt(0))
  return URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}))
-}) as [string,string,string,string]
+}) as [string,string,string]
 const WORKFLOWS: { title: string; hint: string; image: string; prompt: string; mode: ToolMode }[] = [
   {
     title: "Storyboard a title sequence",
@@ -57,6 +58,7 @@ export function ChatHome() {
   const { data: defaults } = useModelDefaults();
   const { data: conversations, isPending } = useConversations();
   const modelId = pickedModel ?? (toolMode==="image"?defaults?.image:defaults?.chat) ?? AUTO_MODEL;
+  const imagesReady = !!defaults && defaults.image !== AUTO_MODEL;
   const newSession = newSessionSignal.use();
 
   useEffect(() => {
@@ -90,10 +92,11 @@ export function ChatHome() {
           <ApertureMark className="size-10 rounded-xl" />
           <h2 className="mt-5 font-display text-3xl">What are we making today?</h2>
           <p className="mt-2 max-w-md text-sm text-muted-foreground">
-            Ask a question or create an image on your local worker.
+            {imagesReady ? "Ask a question or create an image." : "Ask a question, write a draft or brainstorm ideas."}
           </p>
         </div>
 
+        {defaults?.chat === AUTO_MODEL && <MagnitudeSetup firstRun />}
         <PromptComposer
           className="mt-8"
           inputRef={inputRef}
@@ -101,7 +104,7 @@ export function ChatHome() {
           onChange={setText}
           onSubmit={() => void submit()}
           busy={busy}
-          placeholder="Describe a scene, ask a question, or brief a shot…"
+          placeholder={toolMode === "image" ? "Describe the image you want…" : "Ask a question or describe an idea…"}
           attachments={attachments}
           onAttachmentsChange={setAttachments}
           controls={
@@ -111,7 +114,7 @@ export function ChatHome() {
 
         <section className="mt-10" aria-labelledby="workflows-heading">
           <h3 id="workflows-heading" className="label-caps">
-            Start from a workflow
+            Try a prompt
           </h3>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             {WORKFLOWS.map((w) => (
@@ -120,7 +123,7 @@ export function ChatHome() {
                 type="button"
                 onClick={() => {
                   setText(w.prompt);
-                  setToolMode(w.mode); setPickedModel("auto");
+                  setToolMode(imagesReady ? w.mode : "converse"); setPickedModel(null);
                   inputRef.current?.focus();
                 }}
                 className="group flex items-center gap-3 rounded-lg border bg-surface p-2 text-left transition-colors hover:border-ring/50 hover:bg-accent/40"
@@ -132,16 +135,9 @@ export function ChatHome() {
                 </span>
               </button>
             ))}
-            <Link
-              to="/video"
-              className="group flex items-center gap-3 rounded-lg border bg-surface p-2 text-left transition-colors hover:border-ring/50 hover:bg-accent/40"
-            >
-              <img src={cabin} alt="" className="size-14 shrink-0 rounded-md object-cover" />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">Turn a still into a motion shot</span>
-                <span className="block truncate text-xs text-muted-foreground">Video · unavailable</span>
-              </span>
-              <ArrowUpRight className="mr-1 size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <Link to="/models" className="flex flex-col justify-center rounded-lg border p-3 text-sm hover:bg-accent">
+              <span className="font-medium">Choose a model</span>
+              <span className="text-xs text-muted-foreground">Change Studio defaults or manage downloads in Magnitude</span>
             </Link>
           </div>
         </section>

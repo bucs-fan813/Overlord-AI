@@ -1,6 +1,7 @@
 """Two ephemeral loopback controllers. The adapter is a test fixture only."""
-import unittest,tempfile,subprocess,sys,os,json,socket,urllib.request,time,hashlib
+import unittest,subprocess,sys,os,json,socket,urllib.request,time,hashlib
 from pathlib import Path
+from tests.process_support import worker_directory
 ROOT=Path(__file__).resolve().parents[1]
 code="""
 from app.server import *
@@ -24,9 +25,10 @@ manage(dict(op='activate',id='qwen'))
 threading.Thread(target=loop,daemon=True).start()
 ThreadingHTTPServer(('127.0.0.1',int(os.environ['TEST_PORT'])),Handler).serve_forever()
 """
+
 class Peer(unittest.TestCase):
     def test_peer(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with worker_directory() as tmp:
             import secrets
             key=secrets.token_urlsafe(32)
             for f in ('admin','inbound','worker-peer'):
@@ -41,7 +43,7 @@ class Peer(unittest.TestCase):
                     try:
                         with socket.create_connection(('127.0.0.1',port),timeout=.2):break
                     except OSError:time.sleep(.05)
-                with tempfile.TemporaryDirectory() as other:
+                with worker_directory() as other:
                     subprocess.run([sys.executable,'-c',"""
 from app.server import *
 m=get('model','qwen')

@@ -1,5 +1,7 @@
 # Architecture and portability
 
+See [the orchestration design and roadmap](ORCHESTRATION.md) for provider selection and workflow boundaries.
+
 Browser Studio -> same-origin control plane/API -> scheduler -> registered workers -> engine adapters -> model files and output storage.
 
 Keep host knowledge at the deployment and worker boundary. UI consumes capabilities and status, not filesystem paths, shell commands, hostnames or infrastructure types. Preserve existing API operations and response semantics. The current integration uses POST /api, JSON, bearer authentication held in memory only, and same-origin static assets. Keep lock clearing credentials, CSP and authenticated asset access. Do not replace working backend with the earlier Lovable mock adapter.

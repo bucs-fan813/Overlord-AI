@@ -1,7 +1,10 @@
 from app.jobs import *
 from app.registry import validate,fetch,require,discover
 from adapters.native import ADAPTERS
-from workers.scheduler import capacity,plan
+from adapters.magnitude import Magnitude
+import shutil
+from workers.scheduler import capacity
+from app.providers import MagnitudeChat, RegisteredModels, Router
 import os, re, hmac, hashlib, base64, urllib.request, logging
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
@@ -22,13 +25,19 @@ for k,e in engines.items():
         adapters[k]=ADAPTERS[e['adapter']](C)
         e['healthy']=adapters[k].health(e)
     else:e['healthy']=False
+magnitude = Magnitude()
+adapters['magnitude'] = magnitude
+
+def magnitude_models():
+    if get('integration', 'magnitude'):
+        return magnitude.discover()
+    return {}
+
 for m in read('models/registry.json'):
     if not get('model',m['id']):save('model',validate(m))
 for k,v in read('workers/registry.json').items():
     if v['endpoint']=='local':k=C['worker']
     if not get('worker',k):save('worker',dict(id=k,**v))
-for j in items('job'):
-    if j['status'] in ('running','queued'):save('job',dict(j,status='failed',progress='Interrupted by service stop'))
 downloads={}
 current=None
 idle=0
@@ -55,30 +64,23 @@ def workers():
             except Exception:pass
         yield dict(w,healthy=False,concurrency=0)
 
+chat_provider = MagnitudeChat(magnitude_models, magnitude)
+registered = RegisteredModels(lambda name: get('model', name), lambda: items('model'), C['reserveMiB'])
+router = Router([chat_provider, registered], C['worker'])
+
 def select(r,queue=False):
-    m=get('model',r['model'])
-    require(m,'Unknown model')
-    require(isinstance(r['prompt'],str) and 0<len(r['prompt'].strip()) and len(r['prompt'].encode())<=3000 and '\0' not in r['prompt'],'Prompt must be 1–3000 bytes')
-    require(r.get('digest',m['sha256'])==m['sha256'],'Model changed since submission')
-    errors=[]
-    for w in workers():
-        if r.get('worker','auto') not in ('auto',w['id']):continue
-        if not w['healthy']:errors.append('Worker offline');continue
-        if m['sha256'] not in w['available']:errors.append('Download and activate on worker');continue
-        if w['endpoint']!='local' and not w['concurrency']:errors.append('Worker busy');continue
-        for k in m['engines']:
-            if r.get('engine','auto') not in ('auto',k):continue
-            e=w['engines'].get(k)
-            try:
-                target=dict(w,free=w['total']) if queue and (w['job'] or w['loaded']) else w
-                params,need=plan(m,e,r['task'],r.get('params',{}),target,C['reserveMiB'])
-                return w,k,m,params,need
-            except ValueError as ex:errors.append(str(ex))
-    raise ValueError('; '.join(errors) or 'No compatible worker or engine')
+    def candidates(provider, catalog, local_only):
+        if not local_only:
+            return workers() if 'model' in r else list(workers())
+        worker = dict(local(), endpoint='local')
+        if provider is chat_provider:
+            chat_provider.advertise(worker, True, catalog)
+        return [worker]
+    return router.select(r, candidates, queue)
 
 def prepare(r):
     w,k,m,p,need=select(r,queue=True)
-    return dict(task=r['task'],model=m['id'],digest=m['sha256'],engine=r.get('engine','auto'),worker=r.get('worker','auto'),prompt=r['prompt'],params=p)
+    return dict(task=r['task'],model=m['id'],digest=m['sha256'],engine=r.get('engine','auto'),worker=w['id'] if 'model' not in r else r.get('worker','auto'),prompt=r['prompt'],params=p)
 def submit(r):
     priority=r.get('priority',0)
     require(type(priority)==int and 0<=priority<=5,'Priority must be 0–5')
@@ -125,7 +127,7 @@ def execute(j):
             if w['endpoint']=='local':
                 a=adapters[k]
                 if a.loaded!=m['sha256']:unload()
-                metrics=a.run(engines[k],m,path(m),r['prompt'],p,out,progress)
+                metrics=a.run(w['engines'][k],m,path(m),r['prompt'],p,out,progress)
                 idle=time.monotonic()
                 if not C['residencySeconds']:unload()
             else:
@@ -230,6 +232,7 @@ def api(d,role):
         if op=='delegate':
             r=d['request']
             require(r['worker']==C['worker'] and 'workflow' not in r,'Local task required')
+            require(isinstance(r.get('model'), str) and get('model', r['model']), 'Delegation requires a registered model')
             with lock:
                 j=submit(r)
                 save('delegated',dict(id=j['id']))
@@ -241,20 +244,42 @@ def api(d,role):
             if j['status']=='done':j.update(payload(j['asset']))
             return j
         raise ValueError('Worker operation denied')
+    if op == 'recommend':
+        require(get('integration', 'magnitude'), 'Connect Magnitude first')
+        return dict(text=magnitude.recommendations())
+    if op == 'magnitude':
+        if d.get('enabled') is False:
+            sql("DELETE FROM data WHERE kind='integration' AND id='magnitude'")
+        else:
+            if d.get('start') is True:
+                magnitude.start_service()
+            magnitude.discover(force=True)
+            require(not magnitude.error, magnitude.error)
+            save('integration', dict(id='magnitude'))
+        return {}
     if op=='state':
         ws=list(workers())
         models=[]
+        enabled = bool(get('integration', 'magnitude'))
+        catalog = chat_provider.models(None)
+        for w in ws:
+            if w['endpoint'] == 'local' and w['healthy']:
+                chat_provider.advertise(w, enabled, catalog)
+                for m in catalog:
+                    models.append(dict(m, choices=[[w['id'], 'magnitude', 'language']]))
         for m in items('model'):
             choices=[]
             for w in ws:
                 if not w['healthy']:continue
                 for k in m['engines']:
                     for t in m['tasks']:
-                        try:plan(m,w['engines'].get(k),t,{},dict(w,free=w['total']),C['reserveMiB'])
+                        try:registered.admit(m,dict(w,free=w['total']),k,t,{})
                         except ValueError:continue
                         choices.append([w['id'],k,t])
             models.append(dict(m,installed=installed(m),active=active(m),progress=downloads.get(m['id']),choices=choices,previous=bool(get('previous',m['id']))))
-        return dict(models=models,workers=ws,jobs=items('job')[:100],assets=items('asset'),flows=flows)
+        return dict(magnitude=dict(enabled=enabled, cli=bool(magnitude.cli), error=magnitude.error if enabled else None,
+                                   diskMiB=shutil.disk_usage(MODELS).free // 2**20),
+                    models=models,workers=ws,jobs=items('job')[:100],assets=items('asset'),flows=flows)
     if op=='submit':
         with lock:
             require(not any(type(v)==int for v in downloads.values()),'Wait for the current download')
@@ -284,14 +309,34 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' blob:; media-src blob:; frame-ancestors 'none'; base-uri 'none'")
         self.end_headers()
         self.wfile.write(b)
+    def local_session(self):
+        token = getattr(self.server, 'local_session', None)
+        if not token or self.server.server_address[0] != '127.0.0.1' or self.client_address[0] != '127.0.0.1':
+            return None
+        port = self.server.server_port
+        suffix = '' if port == 80 else f':{port}'
+        host = self.headers.get('Host')
+        if host not in ('127.0.0.1' + suffix, 'localhost' + suffix):
+            return None
+        if any(h.lower() == 'forwarded' or h.lower().startswith('x-forwarded-') for h in self.headers):
+            return None
+        if self.command == 'POST' and self.headers.get_all('Origin') != ['http://' + host]:
+            return None
+        return token
     def do_GET(self):
-        if self.path not in ('/','/ui.js','/style.css'):return self.send(404,b'{}')
-        self.send(200,(ROOT/'redesign'/'dist'/(self.path[1:] or 'index.html')).read_bytes(),{'/':'text/html; charset=utf-8','/ui.js':'text/javascript','/style.css':'text/css'}[self.path])
+        types = {'/':'text/html; charset=utf-8','/ui.js':'text/javascript','/style.css':'text/css'}
+        if self.path not in types:return self.send(404,b'{}')
+        content = (ROOT/'redesign'/'dist'/(self.path[1:] or 'index.html')).read_bytes()
+        if self.path == '/' and (token := self.local_session()):
+            meta = f'<meta name="studio-session" content="{token}">'.encode()
+            content = content.replace(b'<head>', b'<head>' + meta, 1)
+        self.send(200, content, types[self.path])
     def do_POST(self):
         try:
             self.close_connection=True
             auth=self.headers.get('Authorization','')
             if hmac.compare_digest(auth,'Bearer '+ADMIN):role='admin'
+            elif (token := self.local_session()) and hmac.compare_digest(auth, 'Bearer '+token):role='admin'
             elif (KEYS/'inbound').exists() and hmac.compare_digest(auth,'Bearer '+(KEYS/'inbound').read_text().strip()) and len(auth)>=39:role='worker'
             else:
                 time.sleep(.25)
@@ -305,10 +350,13 @@ class Handler(BaseHTTPRequestHandler):
             msg=str(ex)[:200] if isinstance(ex,(ValueError,KeyError)) else type(ex).__name__
             self.send(400,json.dumps({'error':msg}).encode())
 
-def serve():
+def serve(server):
     logging.basicConfig(level=logging.INFO)
+    # Only the instance holding the data lock and bound port may recover jobs.
+    for j in items('job'):
+        if j['status'] in ('running','queued'):save('job',dict(j,status='failed',progress='Interrupted by service stop'))
     threading.Thread(target=loop,daemon=True).start()
-    address=(os.getenv('STUDIO_BIND','127.0.0.1'),int(os.getenv('STUDIO_PORT',C['port'])))
-    with ThreadingHTTPServer(address,Handler) as server:
-        try:server.serve_forever()
-        finally:unload()
+    try:server.serve_forever()
+    finally:
+        unload()
+        magnitude.shutdown()

@@ -1,3 +1,4 @@
+import { ImageSetup } from "../models/ModelsView";
 import { getRouteApi } from "@tanstack/react-router";
 import { ImageOff, SlidersHorizontal, X } from "lucide-react";
 import { useState } from "react";
@@ -107,7 +108,20 @@ export function ImagesWorkspace() {
       .catch(fail);
   };
 
+  const canGenerate = !!defaults && defaults.image !== "auto";
   const settingsPanel = <ImageSettings value={settings} onChange={(patch) => setPicked((p) => ({ ...p, ...patch }))} />;
+
+  if (defaults && !canGenerate && !isPending && !assets?.some(a => a.kind === "image") && !pendingJobs.length) {
+    return (
+      <div className="grid h-full place-items-center overflow-auto p-5">
+        <section className="max-w-lg space-y-4 rounded-xl border bg-surface p-6">
+          <ImageOff className="size-6 text-primary" />
+          <h2 className="font-display text-xl font-semibold">Set up image generation</h2>
+          <ImageSetup />
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full">
@@ -187,7 +201,7 @@ export function ImagesWorkspace() {
           <span className="ml-auto text-xs text-muted-foreground">
             {images.length} {images.length === 1 ? "image" : "images"}
           </span>
-          <Button
+          {canGenerate && <Button
             variant="ghost"
             size="sm"
             aria-expanded={isWide ? panelOpen : sheetOpen}
@@ -195,7 +209,7 @@ export function ImagesWorkspace() {
           >
             <SlidersHorizontal />
             Settings
-          </Button>
+          </Button>}
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
@@ -230,7 +244,7 @@ export function ImagesWorkspace() {
         </div>
 
         <div className="shrink-0 px-4 pb-4">
-          <PromptComposer
+          {!defaults ? null : !canGenerate ? <ImageSetup /> : <PromptComposer
             className="mx-auto max-w-4xl"
             value={prompt}
             onChange={setPrompt}
@@ -261,17 +275,17 @@ export function ImagesWorkspace() {
                 {settings.aspectRatio} · {settings.count} {settings.count === 1 ? "image" : "images"}
               </span>
             }
-          />
+          />}
         </div>
       </div>
 
-      {panelOpen ? (
+      {canGenerate && panelOpen ? (
         <aside aria-label="Image settings" className="hidden w-80 shrink-0 overflow-y-auto border-l bg-surface lg:block">
           {settingsPanel}
         </aside>
       ) : null}
 
-      <Sheet open={sheetOpen && !isWide} onOpenChange={setSheetOpen}>
+      <Sheet open={canGenerate && sheetOpen && !isWide} onOpenChange={setSheetOpen}>
         <SheetContent className="overflow-y-auto p-0">
           <SheetHeader className="p-4 pb-0">
             <SheetTitle>Image settings</SheetTitle>

@@ -1,4 +1,4 @@
-import secrets, re, json, subprocess, time, os, urllib.request, tempfile, signal
+import sys, secrets, re, json, subprocess, time, os, urllib.request, tempfile, signal
 from pathlib import Path
 from app.registry import require
 
@@ -16,7 +16,11 @@ class Native:
     def stop(self):
         p=self.proc
         if p and p.poll() is None:
-            try:os.killpg(p.pid,signal.SIGTERM)
+            try:
+                if os.name == 'nt':
+                    p.terminate()
+                else:
+                    os.killpg(p.pid,signal.SIGTERM)
             except ProcessLookupError:pass
             try:p.wait(timeout=3)
             except subprocess.TimeoutExpired:p.kill();p.wait()
@@ -25,8 +29,15 @@ class Native:
     def start(self,e,argv):
         self.stop()
         self.log=tempfile.TemporaryFile()
-        self.proc=subprocess.Popen([e['binary'],*map(str,argv)],stdin=subprocess.DEVNULL,stdout=self.log,stderr=subprocess.STDOUT,start_new_session=True)
+        self.proc=subprocess.Popen([e['binary'],*map(str,argv)],stdin=subprocess.DEVNULL,stdout=self.log,stderr=subprocess.STDOUT,start_new_session=os.name != "nt")
     def rss(self):
+        if sys.platform in ('win32', 'darwin'):
+            import psutil
+            try:
+                memory = psutil.Process(self.proc.pid).memory_info()
+                return getattr(memory, 'peak_wset', memory.rss) / 2**20
+            except (psutil.Error, AttributeError):
+                return 0
         try:
             return int(next(x.split()[1] for x in Path(f'/proc/{self.proc.pid}/status').read_text().splitlines() if x.startswith('VmHWM:')))/1024
         except (OSError,StopIteration,AttributeError):return 0
@@ -38,16 +49,16 @@ class Chat(Native):
         warm=self.loaded==m['sha256'] and self.proc.poll() is None
         if not warm:
             self.key=secrets.token_urlsafe(32)
-            self.keyfile=tempfile.NamedTemporaryFile(mode='w')
-            self.keyfile.write(self.key+'\n')
-            self.keyfile.flush()
-            self.start(e,['--api-key-file',self.keyfile.name,'-m',path,'-c',a['context'],'-t',self.cfg['threads'],'-np',1,'-ngl',0,'--host','127.0.0.1','--port',e['port'],'--jinja'])
-            for _ in range(600):
-                require(self.proc and self.proc.poll() is None,'Language engine exited while loading')
-                try:
-                    with urllib.request.urlopen(base+'/health',timeout=1):break
-                except OSError:time.sleep(.2)
-            else:raise ValueError('Model loading timeout')
+            with tempfile.NamedTemporaryFile(mode='w', delete_on_close=False) as keyfile:
+                keyfile.write(self.key+'\n')
+                keyfile.flush()
+                self.start(e,['--api-key-file',keyfile.name,'-m',path,'-c',a['context'],'-t',self.cfg['threads'],'-np',1,'-ngl',0,'--host','127.0.0.1','--port',e['port'],'--jinja'])
+                for _ in range(600):
+                    require(self.proc and self.proc.poll() is None,'Language engine exited while loading')
+                    try:
+                        with urllib.request.urlopen(base+'/health',timeout=1):break
+                    except OSError:time.sleep(.2)
+                else:raise ValueError('Model loading timeout')
             self.loaded=m['sha256']
         loaded=time.monotonic()
         body=dict(messages=[dict(role='user',content=prompt+' /no_think')],max_tokens=a['max_tokens'],temperature=0,seed=a['seed'],stream=True,chat_template_kwargs={'enable_thinking':False})
@@ -68,7 +79,7 @@ class Chat(Native):
         result=''.join(chunks).strip()
         require(result,'Empty engine output')
         if a['json']:require(isinstance(json.loads(result),dict),'Expected JSON object')
-        out.write_text(result)
+        out.write_text(result,encoding='utf-8')
         return dict(load_s=loaded-start,warm=warm,ttft_s=first-start,prompt_tps=timings.get('prompt_per_second'),generation_tps=timings.get('predicted_per_second'),peakMiB=self.rss())
 
 class Diffusion(Native):

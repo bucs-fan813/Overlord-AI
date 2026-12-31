@@ -1,7 +1,7 @@
-export function control(){
+export function control(localKey){
 'use strict';
 const $=id=>document.getElementById(id), pages=['Dashboard','Workspace','Models','Engines','Workers','Assets'];
-let auth='',state,page='Dashboard',url,fetching=false;
+let auth='',state,page=location.hash==='#control/models'?'Models':location.hash==='#control/engines'?'Engines':'Dashboard',url,fetching=false;
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const btn=(label,op,id='',disabled=false)=>`<button data-op="${op}" data-id="${esc(id)}" ${disabled?'disabled':''}>${esc(label)}</button>`;
 const grid=a=>'<div class="grid">'+a.join('')+'</div>';
@@ -11,6 +11,7 @@ const select=(label,id,values)=>`<label>${label}<select id="${id}">${opts(values
 const message=e=>$('notice').textContent=e.message||e;
 async function api(op,d={}){
  const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth},body:JSON.stringify({op,...d})});
+ if(localKey && r.status===401){location.reload();throw Error('Session expired');}
  const v=await r.json(); if(!r.ok)throw Error(v.error);return v;
 }
 function navigate(p){
@@ -18,11 +19,14 @@ function navigate(p){
  document.querySelector('nav').innerHTML=pages.map(n=>btn(n,'page',n).replace('<button','<button class="'+(n===p?'on':'')+'"')).join('');
  $('view').innerHTML='';render(true);
 }
+function modelLabel(id){
+ return state.models.find(m=>m.id===id)?.name || (id.startsWith('magnitude:')?'Magnitude':id);
+}
 function jobs(){
- return '<h2>Job history</h2>'+state.jobs.slice(0,20).map(j=>`<article><div class="row"><strong>${esc(j.request[0].model)}</strong><span>${esc(j.status)} · ${esc(j.progress)}</span></div><small>${esc(j.request[0].prompt.slice(0,120))}</small><div class="actions">${['running','queued'].includes(j.status)?btn('Cancel','cancel',j.id):btn('Retry','retry',j.id)}${j.asset?btn('Preview','preview',j.asset):''}</div></article>`).join('');
+ return '<h2>Job history</h2>'+state.jobs.slice(0,20).map(j=>`<article><div class="row"><strong>${esc(modelLabel(j.request[0].model))}</strong><span>${esc(j.status)} · ${esc(j.progress)}</span></div><small>${esc(j.request[0].prompt.slice(0,120))}</small><div class="actions">${['running','queued'].includes(j.status)?btn('Cancel','cancel',j.id):btn('Retry','retry',j.id)}${j.asset?btn('Preview','preview',j.asset):''}</div></article>`).join('');
 }
 function assetList(a){
- return grid(a.map(x=>`<section class="panel"><small>${esc(x.request.task)} / ${esc(x.engine)} / ${esc(x.request.model)}</small><p>${esc(x.request.prompt.slice(0,130))}</p>${btn('Preview & download','preview',x.id)}</section>`));
+ return grid(a.map(x=>`<section class="panel"><small>${esc(x.request.task)} / ${esc(x.engine)} / ${esc(modelLabel(x.request.model))}</small><p>${esc(x.request.prompt.slice(0,130))}</p>${btn('Preview & download','preview',x.id)}</section>`));
 }
 function render(first=false){
  const {workers,models,assets,jobs:js}=state;
@@ -42,7 +46,7 @@ function render(first=false){
  }
  if(page==='Models'){
  if(first)v.innerHTML='<details><summary>Import or replace a model</summary><p>Discover a repository, select a pinned file and review all manifest fields. Only approve trusted artifacts after checking the license.</p><input id="repo" placeholder="owner/repository">'+btn('Discover','discover')+'<div id="found"></div><textarea id="manifest" placeholder="Paste reviewed JSON manifest"></textarea>'+btn('Approve registration','register')+'</details>';
- l.innerHTML=models.map(m=>`<article><div class="row"><h2>${esc(m.name)}</h2><span>${m.active?'Active':m.installed?'Downloaded':'Registered'} · ${m.choices.length?'Compatible':'Unavailable'} · ${assets.some(x=>x.request.digest===m.sha256)?'Verified run':'Untested'}</span></div><small>${esc(m.repo)} @ ${esc(m.revision)}</small><p>${esc(m.license)} · ${(m.size/1e9).toFixed(2)} GB · ${esc(m.precision)} · ${esc(m.engines.join(', '))}</p>
+ l.innerHTML=models.filter(m=>m.engines[0]!=='magnitude').map(m=>`<article><div class="row"><h2>${esc(m.name)}</h2><span>${m.active?'Active':m.installed?'Downloaded':'Registered'} · ${m.choices.length?'Compatible':'Unavailable'} · ${assets.some(x=>x.request.digest===m.sha256)?'Verified run':'Untested'}</span></div><small>${esc(m.repo)} @ ${esc(m.revision)}</small><p>${esc(m.license)} · ${(m.size/1e9).toFixed(2)} GB · ${esc(m.precision)} · ${esc(m.engines.join(', '))}</p>
  ${typeof m.progress==='number'?'<progress value="'+m.progress+'" max="'+m.size+'"></progress>':esc(m.progress)}
  <div class="actions">${btn('Manifest','manifest',m.id)}${btn('Download','download',m.id,!m.approved||m.installed)}${btn(m.active?'Deactivate':'Activate',m.active?'deactivate':'activate',m.id,!m.installed)}${btn('Unload','unload',m.id)}${btn('Remove file','remove',m.id,!m.installed)}${m.previous?btn('Roll back','rollback',m.id):''}</div></article>`).join('');
  }
@@ -62,10 +66,10 @@ function compatible(t){
 function choose(){
  const t=$('task').value, flow=state.flows[t], c=compatible(t);
  $('params').innerHTML='';
- const ok=flow?flow.steps.every(s=>compatible(s.task).some(x=>x.m.id===s.model)):c.length;
+ const ok=flow?flow.steps.every(s=>compatible(s.task).some(x=>s.model ? x.m.id===s.model : state.workers.some(w=>w.id===x.w&&w.endpoint==='local'))):c.length;
  $('generate').disabled=!ok;
  if(!ok){$('choices').innerHTML='<p class="warn">Unavailable. No active compatible model and worker for this task.</p>';return;}
- if(flow){$('choices').textContent=flow.steps.map(s=>s.model).join(' → ');return;}
+ if(flow){$('choices').textContent=flow.steps.map(s=>s.model||'Automatic local '+s.task).join(' → ');return;}
  $('choices').innerHTML=select('Model','model',[...new Map(c.map(x=>[x.m.id,x.m.name+' · '+x.m.precision]))])+'<div id="eng"></div>';
  $('model').onchange=()=>{
  const filtered=c.filter(x=>x.m.id===$('model').value);
@@ -88,7 +92,14 @@ async function refresh(){
  finally{fetching=false;}
 }
 $('login').onsubmit=e=>{e.preventDefault();auth=$('secret').value;$('secret').value='';refresh();};
-$('logout').onclick=()=>location.reload();
+if(localKey){
+ auth=localKey;
+ const label=document.createElement('small');
+ label.textContent='Login off';
+ $('logout').replaceWith(label);
+ $('login').hidden=true;
+ refresh().then(()=>{if(state)navigate(page);});
+}else $('logout').onclick=()=>location.reload();
 $('close').onclick=()=>document.querySelector('dialog').close();
 let discovered=[];
 document.addEventListener('click',async evt=>{
@@ -105,7 +116,7 @@ document.addEventListener('click',async evt=>{
  }
  if(op==='generate'||op==='retry'){
  let request;
- if(op==='retry'){const rs=state.jobs.find(j=>j.id===id).request;request=rs.length===1?rs[0]:{workflow:Object.keys(state.flows).find(k=>state.flows[k].steps.every((s,i)=>s.model===rs[i]?.model)),prompt:rs.at(-1).prompt};}
+ if(op==='retry'){const rs=state.jobs.find(j=>j.id===id).request;request=rs.length===1?rs[0]:{workflow:Object.keys(state.flows).find(k=>state.flows[k].steps.every((s,i)=>s.task===rs[i]?.task&&(!s.model||s.model===rs[i]?.model))),prompt:rs.at(-1).prompt};}
  else{
  const task=$('task').value,prompt=$('prompt').value;
  request=state.flows[task]?{workflow:task,prompt}:{task,prompt,model:$('model').value,worker:$('worker').value,engine:$('engine').value,params:Object.fromEntries([...document.querySelectorAll('[data-param]')].map(el=>[el.dataset.param,el.valueAsNumber]))};

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev",
-    "build": "bash build.sh",
+    "build": "vite build --config vite.private.ts && node -e \"require('node:fs').copyFileSync('index.html','dist/index.html')\"",
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
     "lint": "eslint .",

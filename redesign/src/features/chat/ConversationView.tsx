@@ -183,7 +183,7 @@ export function ConversationView({ conversationId }: { conversationId: string })
     studio.chat.sendMessage(conversation.id, input).catch(e=>{setText(t=>t||input.text);fail(e)});
   };
 
-  const nameOf = (id: string) => (id === AUTO_MODEL ? "Auto" : (models.find((m) => m.id === id)?.name ?? id));
+  const nameOf = (id: string) => (id === AUTO_MODEL ? "Auto" : (models.find((m) => m.id === id)?.name ?? (id.startsWith("magnitude:") ? "Magnitude" : id)));
 
   return (
     <div className="flex h-full flex-col">

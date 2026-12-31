@@ -1,25 +1,61 @@
-# Overwatch Studio
+# ![Overwatch Studio](docs/images/overwatch-studio.png)
 
-**Your hardware. Your models. Your workspace.**
+<p align="center"><strong>Your hardware. Your models. Your workspace.</strong></p>
 
-Overwatch Studio is a private, self-hosted creative AI workstation. The Overlord-AI repository contains the application and portable deployment configuration, not anyone's personal infrastructure configuration.
+<p align="center">
+  <a href="docs/INSTALL.md"><strong>Install Studio</strong></a> &nbsp; / &nbsp;
+  <a href="docs/INSTALL-REFERENCE.md#compare-local-model-capacity">Check hardware</a> &nbsp; / &nbsp;
+  <a href="docs/ARCHITECTURE.md">Architecture</a> &nbsp; / &nbsp;
+  <a href="docs/ORCHESTRATION.md">Orchestration</a> &nbsp; / &nbsp;
+  <a href="docs/INSTALL-REFERENCE.md#validation">Known limitations</a>
+</p>
 
-## v0.1 scope
-- Local language inference with a compatible registered model and worker.
-- Local image generation, gallery and job history.
-- Model, worker, job and system management from secondary navigation.
-- Browser-based workspace; the control plane and worker can share a host or run separately.
+Overwatch Studio is a self-hosted workspace for writing and making images with local AI models. Draft a scene, turn it into an image, and revisit the result in your gallery, all from one browser tab.
 
-The initial implementation was demonstrated with Qwen3 4B and SD Turbo. These are examples, not prerequisites or performance guarantees. The original v0.1 chat submits independent prompts; conversation history is not automatically passed to the model. Video, image editing, comprehensive telemetry and cross-model benchmarking are planned rather than promised.
+## Quick start
 
-## Install
-Use the [native Linux instructions](docs/INSTALL.md) for the tested control plane. The optional Compose build is untested. The UI requires an administrator key. Inference requires separately installed engines and weights.
+Run one command as your regular user to install and start Studio.
 
-## Architecture
-See [Architecture](docs/ARCHITECTURE.md). Models and inference engines are replaceable through adapters and capability registration; the UI uses an existing same-origin API. Runtime data and credentials are not part of this repository.
+**Linux (Ubuntu or Debian) · Bash**
 
-## Learning roadmap
-Capture prompt and completion token counts, queue time, model load time, time to first token, generation time, throughput, peak resources and error causes. Add reproducible comparison runs and real multi-turn conversation context in later releases. No telemetry values are invented when an engine cannot report them.
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/main/install.sh)
+```
 
-## Status
-Private v0.1.0. See [validation and limitations](docs/INSTALL.md#validation). Keep the control plane private. Engine and model terms apply separately.
+**Windows · PowerShell**
+
+```powershell
+irm https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/main/install.ps1 -ErrorAction Stop | iex; Install-Overlord
+```
+
+Leave the terminal open and go to [Overwatch Studio](http://127.0.0.1:8870/). Open the key file shown in the terminal and paste its contents into Studio to sign in.
+
+[Set up your first model](docs/INSTALL.md#use-a-model) · [Other installation options](docs/INSTALL-REFERENCE.md#installer-options)
+
+## Inside the workspace
+
+![Studio’s Chat workspace with a prompt box, creative workflows, and navigation for images, models, and jobs](docs/images/workspace.png)
+
+*Fresh workspace in temporary key-free mode.*
+
+| Workspace | What you can do |
+| --- | --- |
+| **Chat** | Ask a question or draft a scene. Each prompt stands alone, so include any context you want the model to use. |
+| **Images** | Generate an image locally, browse your gallery, and review past jobs. |
+| **Controls** | Manage models and workers, check the job queue, and inspect system status. |
+
+The first demo used **Qwen3 4B** for text and **SD Turbo** for images. You can use other compatible models. Performance depends on your hardware and engine. Each engine and model has its own license terms.
+
+## How a prompt runs
+
+![The browser sends a prompt to the API. The scheduler selects a compatible worker, which runs the engine and model.](docs/images/inference.svg)
+
+Start with everything on one machine, or run the worker on a separate computer. The scheduler matches each job to a worker that supports it. Adapters let you change inference engines without changing the browser interface.
+
+The repository includes the app and portable deployment configuration. Your runtime data and credentials stay outside the repository. [Explore the architecture](docs/ARCHITECTURE.md).
+
+## On the roadmap
+
+- **Conversation history** — carry context across prompts.
+- **Creative tools** — edit images and generate video.
+- **Performance comparisons** — repeat runs across models and compare queue time, model loading, time to first token, generation speed, token counts, peak resource use, and errors. Leave unavailable measurements blank.

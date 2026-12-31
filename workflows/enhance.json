@@ -1,1 +1,1 @@
-{"version":1,"id":"enhance","steps":[{"task":"language","model":"qwen","worker":"auto","prefix":"Rewrite this as a concise visual prompt. Return only the prompt. ","params":{"max_tokens":128}},{"task":"image","model":"turbo","worker":"auto","input":"previous.text"}]}
+{"version":1,"id":"enhance","steps":[{"task":"language","worker":"auto","prefix":"Rewrite this as a concise visual prompt. Return only the prompt. ","params":{"max_tokens":128}},{"task":"image","model":"turbo","worker":"auto","input":"previous.text"}]}
