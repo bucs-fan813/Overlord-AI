@@ -27,8 +27,6 @@ for m in read('models/registry.json'):
 for k,v in read('workers/registry.json').items():
     if v['endpoint']=='local':k=C['worker']
     if not get('worker',k):save('worker',dict(id=k,**v))
-for j in items('job'):
-    if j['status'] in ('running','queued'):save('job',dict(j,status='failed',progress='Interrupted by service stop'))
 downloads={}
 current=None
 idle=0
@@ -305,10 +303,11 @@ class Handler(BaseHTTPRequestHandler):
             msg=str(ex)[:200] if isinstance(ex,(ValueError,KeyError)) else type(ex).__name__
             self.send(400,json.dumps({'error':msg}).encode())
 
-def serve():
+def serve(server):
     logging.basicConfig(level=logging.INFO)
+    # Only the instance holding the data lock and bound port may recover jobs.
+    for j in items('job'):
+        if j['status'] in ('running','queued'):save('job',dict(j,status='failed',progress='Interrupted by service stop'))
     threading.Thread(target=loop,daemon=True).start()
-    address=(os.getenv('STUDIO_BIND','127.0.0.1'),int(os.getenv('STUDIO_PORT',C['port'])))
-    with ThreadingHTTPServer(address,Handler) as server:
-        try:server.serve_forever()
-        finally:unload()
+    try:server.serve_forever()
+    finally:unload()

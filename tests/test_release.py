@@ -3,9 +3,10 @@ import json
 import os
 from pathlib import Path
 import socket
+import sqlite3
 import subprocess
 import sys
-import tempfile
+from tests.process_support import worker_directory
 import time
 import unittest
 from urllib import request, error
@@ -13,14 +14,19 @@ from urllib import request, error
 ROOT = Path(__file__).resolve().parents[1]
 
 
+# Windows needs SystemRoot to locate system DLLs. Keep Studio overrides out.
+CHILD_ENV = {key: os.environ[key] for key in ('PATH', 'SystemRoot', 'USERPROFILE', 'HOME', 'TEMP', 'TMP')
+             if key in os.environ}
+
+
 class Release(unittest.TestCase):
     def test_http(self):
-        with tempfile.TemporaryDirectory() as data:
+        with worker_directory() as data:
             with socket.socket() as sock:
                 sock.bind(('127.0.0.1', 0))
                 port = sock.getsockname()[1]
             url = f'http://127.0.0.1:{port}'
-            env = dict(PATH=os.environ['PATH'], STUDIO_DATA=data, STUDIO_PORT=str(port))
+            env = dict(CHILD_ENV, STUDIO_DATA=data, STUDIO_PORT=str(port))
 
             def call(body, key):
                 req = request.Request(url+'/api', json.dumps(body).encode(),
@@ -46,6 +52,13 @@ class Release(unittest.TestCase):
                         with request.urlopen(url+path, timeout=3) as res:
                             self.assertTrue(res.read())
                     if not restart:
+                        duplicate = subprocess.run([sys.executable, '-m', 'app'], cwd=ROOT,
+                            env=env, capture_output=True, timeout=10)
+                        self.assertEqual(duplicate.returncode, 0, duplicate.stderr)
+                        self.assertIn(b'already running', duplicate.stdout)
+                        other = subprocess.run([sys.executable, '-m', 'app'], cwd=ROOT,
+                            env=dict(env, STUDIO_PORT='0'), capture_output=True, timeout=10)
+                        self.assertIn(b'in use', other.stderr)
                         key = Path(data, 'keys/admin').read_text().strip()
                     for invalid in ('', 'invalid'):
                         with self.assertRaises(error.HTTPError) as err:
@@ -68,8 +81,26 @@ class Release(unittest.TestCase):
                     child.terminate()
                     child.wait(timeout=5)
 
+    def test_busy_port_preserves_jobs(self):
+        with worker_directory() as data, socket.socket() as busy:
+            busy.bind(('127.0.0.1', 0))
+            busy.listen()
+            db = Path(data, 'studio.db')
+            with sqlite3.connect(db) as conn:
+                conn.execute('CREATE TABLE data(kind TEXT,id TEXT,value TEXT,PRIMARY KEY(kind,id))')
+                conn.execute('INSERT INTO data VALUES(?,?,?)', ('job','j','{"id":"j","status":"running"}'))
+            conn.close()
+            before = db.read_bytes()
+            result = subprocess.run([sys.executable, '-m', 'app'], cwd=ROOT,
+                env=dict(CHILD_ENV, STUDIO_DATA=data, STUDIO_PORT=str(busy.getsockname()[1])),
+                capture_output=True, timeout=10)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b'Cannot listen', result.stderr)
+            self.assertEqual(before, db.read_bytes())
+            self.assertFalse(Path(data, 'keys/admin').exists())
+
     def test_jobs(self):
-        with tempfile.TemporaryDirectory() as data:
+        with worker_directory() as data:
             Path(data, 'admin').write_text('a'*40)
             subprocess.run([sys.executable, '-c', """
 from app.server import *
@@ -97,5 +128,5 @@ for task,model,engine in [('language','qwen','llama'), ('image','turbo','sd')]:
         if status=='done':assert base64.b64decode(payload(result['asset'])['data'])==b'fixture'
 state=api(dict(op='state'),'admin')
 assert len(state['assets'])==2 and len(state['jobs'])==6
-"""], cwd=data, env=dict(PATH=os.environ['PATH'], PYTHONPATH=str(ROOT), STUDIO_KEYS=data),
+"""], cwd=data, env=dict(CHILD_ENV, PYTHONPATH=str(ROOT), STUDIO_KEYS=data),
                            check=True, timeout=20)

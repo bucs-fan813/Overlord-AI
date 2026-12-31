@@ -1,0 +1,248 @@
+# Load with "irm .../install.ps1 | iex" or dot-source this file.
+function Install-Overlord {
+    $ErrorActionPreference = 'Stop'
+    $engine = 'wsl'
+    $dest = $null
+    $data = $null
+    $port = $null
+    $flags = @()
+    $dry = $false
+    $update = $false
+    $localSource = $false
+    $start = $false
+    foreach ($option in $args) {
+        switch -Regex ($option) {
+            '^--engine=(windows|wsl|linux|mac)$' { $engine = $Matches[1] }
+            '^--install-dir=(.+)$' { $dest = $Matches[1] }
+            '^--data-dir=(.+)$' { $data = $Matches[1] }
+            '^--port=([1-9][0-9]{0,4})$' { $port = [int]$Matches[1] }
+            '^--(test|repair|rebuild)$' { $flags += $option }
+            '^--dry-run$' { $dry = $true; $flags += $option }
+            '^--update$' { $update = $true }
+            '^--local$' { $localSource = $true }
+            '^--start$' { $start = $true }
+            '^--help$' {
+                Write-Output 'Install-Overlord --engine=wsl|windows|linux|mac [--install-dir=PATH] [--data-dir=PATH] [--port=8770] [--test] [--start] [--dry-run] [--repair] [--rebuild] [--update | --local]'
+                return
+            }
+            default { throw 'Invalid option. Run Install-Overlord --help.' }
+        }
+    }
+    if ($localSource -and $update) { throw '--local cannot update from Git.' }
+    if ($port -gt 65535) { throw 'Use a port from 1 to 65535.' }
+    if (($port -or $data) -and !$start) { throw 'Launch options require --start.' }
+    $onWindows = $env:OS -eq 'Windows_NT'
+    if ($onWindows -ne ($engine -in 'windows','wsl')) {
+        throw 'Choose windows or wsl on Windows. Use mac or linux on the matching host.'
+    }
+    function Invoke-Tool($program) {
+        & $program @args
+        if ($LASTEXITCODE -ne 0) { throw "$program failed with exit code $LASTEXITCODE." }
+    }
+    function Invoke-StudioWindowsBuild {
+        $env:UV_PYTHON_INSTALL_DIR = Join-Path $PWD '.tools\python'
+        $python = Join-Path $PWD '.venv\Scripts\python.exe'
+        $healthy = $false
+        if (Test-Path -LiteralPath $python) {
+            try {
+                & $python -I -c 'import pip,sqlite3,sys;sys.exit(sys.version_info[:3] != (3,14,4))'
+                $healthy = ($LASTEXITCODE -eq 0)
+            } catch { $healthy = $false }
+        }
+        if (!$healthy) {
+            Require-App uv.exe astral-sh.uv
+            if (Test-Path -LiteralPath .venv) {
+                Rename-Item -LiteralPath .venv -NewName ".venv.backup.$([guid]::NewGuid())"
+            }
+            Invoke-Tool uv.exe python install --no-bin 3.14.4
+            Invoke-Tool uv.exe venv --python 3.14.4 --seed .venv
+        }
+        & $python -I -c "import importlib.util,sys;sys.exit(importlib.util.find_spec('psutil') is None or __import__('psutil').__version__ != '7.2.2')"
+        if ($LASTEXITCODE -ne 0 -or $flags -contains '--repair') {
+            Invoke-Tool $python -m pip install --force-reinstall --only-binary=:all: -r requirements.txt
+        }
+        $arch = 'x64'
+        $hash = '877cb93829e14fffbbc7903e7d8037336c9a79f3ea43c5d0b8c2379b79da56de'
+        if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {
+            $arch = 'arm64'
+            $hash = 'd0722fcdefa1c08e4af31809e91ad4f23282f6c535c261607e8aa372d0ce61dd'
+        }
+        $node = "node-v22.22.1-win-$arch"
+        $nodeDir = Join-Path $PWD ".tools\$node"
+        $nodeExe = Join-Path $nodeDir 'node.exe'
+        $npm = Join-Path $nodeDir 'npm.cmd'
+        $nodeReady = $false
+        if ((Test-Path $nodeExe) -and (Test-Path $npm)) {
+            try { $nodeReady = ((& $nodeExe --version) -eq 'v22.22.1') -and (& $npm --version) }
+            catch { $nodeReady = $false }
+        }
+        if (!$nodeReady -or $flags -contains '--repair') {
+            [IO.Directory]::CreateDirectory((Join-Path $PWD '.tools')) | Out-Null
+            $zip = Join-Path $PWD '.tools\node.zip'
+            Invoke-Tool curl.exe -fsSL --retry 2 "https://nodejs.org/dist/v22.22.1/$node.zip" -o $zip
+            if ((Get-FileHash -LiteralPath $zip).Hash -ne $hash) { throw 'Node.js checksum mismatch.' }
+            Invoke-Tool tar.exe -xf $zip -C .tools
+            Remove-Item -LiteralPath $zip
+        }
+        $env:Path = "$nodeDir;$env:Path"
+        Invoke-Tool $python scripts/reconcile.py @flags
+    }
+    function Require-App($command, $id) {
+        if (Get-Command $command -ErrorAction SilentlyContinue) { return }
+        if (!(Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+            throw 'Install App Installer from Microsoft Store, then retry.'
+        }
+        Invoke-Tool winget.exe install --exact --id $id --source winget --accept-package-agreements --accept-source-agreements
+        $env:Path += ';' + [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+        if (!(Get-Command $command -ErrorAction SilentlyContinue)) {
+            throw "Reopen PowerShell and retry to use $command."
+        }
+    }
+    if ($engine -eq 'windows') {
+        if (!$dest) { $dest = Join-Path $HOME 'Overlord-AI' }
+        if (!$data) { $data = Join-Path $HOME '.overwatch-studio' }
+        if ($dest -notmatch '^[a-z]:[\\/]' -or $data -notmatch '^[a-z]:[\\/]') {
+            throw 'Use full Windows paths including the drive letter.'
+        }
+        $dest = [IO.Path]::GetFullPath($dest).TrimEnd('\')
+        $data = [IO.Path]::GetFullPath($data).TrimEnd('\')
+        if (Test-Path -LiteralPath $dest) {
+            if ((Get-Item -LiteralPath $dest -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw 'Refusing a linked installation directory.'
+            }
+            if ($localSource) {
+                if (!(Test-Path -LiteralPath "$dest\scripts\reconcile.py") -or !(Test-Path -LiteralPath "$dest\app\__main__.py")) {
+                    throw 'Select a trusted Studio source folder.'
+                }
+            } else {
+                if (!(Test-Path -LiteralPath "$dest\.git")) { throw 'Existing folder is not a Studio checkout.' }
+                $origin = Invoke-Tool git.exe -C $dest config --get remote.origin.url
+                if ($origin -notin 'https://github.com/bucs-fan813/Overlord-AI.git','git@github.com:bucs-fan813/Overlord-AI.git') {
+                    throw 'Unexpected Git origin. Leaving folder untouched.'
+                }
+                if ($update -and (((Invoke-Tool git.exe -C $dest branch --show-current) -ne 'main') -or
+                    (Invoke-Tool git.exe --no-optional-locks -C $dest status --porcelain))) {
+                    throw 'Updates require a clean main branch.'
+                }
+            }
+        } elseif ($localSource) { throw 'Local source folder is missing.' }
+        if (("$data\").StartsWith("$dest\",[StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Keep Studio data outside the checkout.'
+        }
+    } elseif (($dest -and !$dest.StartsWith('/')) -or ($data -and !$data.StartsWith('/'))) {
+        throw 'Use absolute Unix paths or omit both paths for home directory defaults.'
+    }
+    if ($dry) {
+        Write-Host "Dry run: check prerequisites for $engine. No installation or launch."
+        if ($onWindows -and !(Get-Command code.cmd -ErrorAction SilentlyContinue)) { Write-Host 'Install VS Code.' }
+        if ($engine -eq 'windows') {
+            if (!(Test-Path -LiteralPath $dest)) { Write-Host "Clone main into $dest and install dependencies." }
+            elseif ($update) { Write-Host "Fast-forward clean main in $dest." }
+            else { Write-Host "Reuse $dest without fetching." }
+            if ((Test-Path -LiteralPath "$dest\.venv\Scripts\python.exe") -and (Test-Path -LiteralPath "$dest\scripts\reconcile.py")) {
+                Invoke-Tool "$dest\.venv\Scripts\python.exe" -I -B "$dest\scripts\reconcile.py" @flags
+            } else { Write-Host 'Prepare Python 3.14.4, Node 22.22.1 and build the interface.' }
+        } else { Write-Host "Prepare $engine if needed, then reconcile the Bash installation." }
+        if ($flags -contains '--test') { Write-Host 'Run tests.' }
+        if ($start) {
+            if (!$port) { $port = 8770 }
+            if (!$data) { $data = '~/.overwatch-studio' }
+            Write-Host "Ensure Studio on port $port. Data: $data"
+        }
+        return
+    }
+    if ($onWindows) { Require-App code.cmd Microsoft.VisualStudioCode }
+    if ($engine -ne 'windows') {
+        $url = 'https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/main/install.sh'
+        if ($PSCommandPath -like '*\install.ps1' -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'install.sh'))) {
+            $script = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'install.sh')
+        } else {
+            $script = [string](Invoke-RestMethod -Uri $url)
+        }
+        if (!$script.StartsWith('#!/usr/bin/env bash')) { throw 'Unexpected installer response.' }
+        if ($engine -eq 'wsl') {
+            $distros = @()
+            if (Get-Command wsl.exe -ErrorAction SilentlyContinue) {
+                # A fresh Windows installation can include wsl.exe before WSL is enabled.
+                $ErrorActionPreference = 'Continue'
+                try {
+                    $distros = @(wsl.exe --list --quiet 2>$null | ForEach-Object { ($_ -replace '\x00','').Trim() })
+                } finally { $ErrorActionPreference = 'Stop' }
+            }
+            if ('Ubuntu' -notin $distros) {
+                $proc = Start-Process wsl.exe -ArgumentList '--install -d Ubuntu --no-launch' -Verb RunAs -Wait -PassThru
+                if ($proc.ExitCode -notin 0,3010) { throw "WSL setup failed: $($proc.ExitCode)" }
+                Write-Host 'Restart Windows if prompted. Open Ubuntu to create your user, then rerun this command.'
+                return
+            }
+            $kernel = Invoke-Tool wsl.exe -d Ubuntu --exec uname -r
+            if ($kernel -notmatch 'WSL2') {
+                throw 'Ubuntu needs WSL 2. Back up your Linux files, then run wsl --set-version Ubuntu 2.'
+            }
+            if ('ms-vscode-remote.remote-wsl' -notin @(Invoke-Tool code.cmd --list-extensions)) {
+                Invoke-Tool code.cmd --install-extension ms-vscode-remote.remote-wsl
+            }
+        }
+        # A temporary file keeps stdin free for password prompts.
+        $file = [IO.Path]::GetTempFileName()
+        try {
+            [IO.File]::WriteAllText($file, $script.Replace("`r`n","`n"), [Text.UTF8Encoding]::new($false))
+            if ($engine -eq 'wsl') {
+                $linuxFile = Invoke-Tool wsl.exe -d Ubuntu --exec wslpath -a $file
+                Invoke-Tool wsl.exe -d Ubuntu --exec bash $linuxFile @args
+            } else {
+                Invoke-Tool bash $file @args
+            }
+        } finally { Remove-Item -LiteralPath $file }
+        return
+    }
+    if (!$localSource) { Require-App git.exe Git.Git }
+    $saved = @{}
+    foreach ($name in 'Path','PYTHONPATH','PYTHONHOME','VIRTUAL_ENV','UV_PYTHON_INSTALL_DIR','STUDIO_PORT','STUDIO_BIND','STUDIO_CONFIG','STUDIO_DATA','STUDIO_KEYS') {
+        $saved[$name] = [Environment]::GetEnvironmentVariable($name)
+        if ($name -ne 'Path') { [Environment]::SetEnvironmentVariable($name,$null) }
+    }
+    Push-Location
+    try {
+        if (!(Test-Path -LiteralPath $dest)) {
+            $repo = 'https://github.com/bucs-fan813/Overlord-AI.git'
+            $prompt = $env:GIT_TERMINAL_PROMPT
+            try {
+                $env:GIT_TERMINAL_PROMPT = '0'
+                $probe = Start-Process git.exe -ArgumentList "-c credential.helper= ls-remote --exit-code $repo refs/heads/main" -NoNewWindow -PassThru -Wait
+                if ($probe.ExitCode -ne 0) { $repo = 'git@github.com:bucs-fan813/Overlord-AI.git' }
+            } finally { $env:GIT_TERMINAL_PROMPT = $prompt }
+            $stage = "$dest.partial.$([guid]::NewGuid())"
+            try {
+                Invoke-Tool git.exe clone --branch main $repo $stage
+                [IO.Directory]::Move($stage, $dest)
+            } finally {
+                if (Test-Path -LiteralPath $stage) { Remove-Item -Recurse -Force -LiteralPath $stage }
+            }
+        }
+        Set-Location -LiteralPath $dest
+        if ($update) {
+            Invoke-Tool git.exe fetch origin main
+            Invoke-Tool git.exe merge-base --is-ancestor HEAD FETCH_HEAD
+            Invoke-Tool git.exe merge --ff-only FETCH_HEAD
+        }
+        if (!(Test-Path scripts/reconcile.py)) { throw 'This checkout predates the installer. Update to compatible main first.' }
+        Invoke-StudioWindowsBuild
+        Write-Host "Studio ready in $dest. Repeat the same command to reuse your settings."
+        if ($start) {
+            if (!$port) { $port = 8770 }
+            $env:STUDIO_DATA = $data
+            $env:STUDIO_PORT = "$port"
+            Write-Host "Open http://127.0.0.1:$port/ after startup. Key file: $data\keys\admin"
+            Invoke-Tool .\.venv\Scripts\python.exe -m app
+        }
+    } finally {
+        Pop-Location
+        foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name,$saved[$name]) }
+    }
+}
+
+# Direct invocation also works when the script is saved locally.
+if ($PSCommandPath -like '*\install.ps1' -and $MyInvocation.InvocationName -ne '.') {
+    Install-Overlord @args
+}

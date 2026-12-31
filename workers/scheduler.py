@@ -3,6 +3,13 @@ from pathlib import Path
 from app.registry import require
 
 def capacity():
+    if platform.system() in ('Windows', 'Darwin'):
+        import psutil
+        memory = psutil.virtual_memory()
+        return dict(total=memory.total // 2**20, free=memory.available // 2**20,
+                    cpu=os.process_cpu_count() or 1, arch=platform.machine(),
+                    accelerator='cpu', gpu=None, vram=None, freeVram=None,
+                    load=psutil.getloadavg()[0])
     base=Path('/sys/fs/cgroup')
     def read(k,default):
         try:return int((base/k).read_text())

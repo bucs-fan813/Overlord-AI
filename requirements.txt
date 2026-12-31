@@ -1,0 +1,2 @@
+# Linux uses procfs and cgroups directly.
+psutil==7.2.2 ; sys_platform == "win32" or sys_platform == "darwin"

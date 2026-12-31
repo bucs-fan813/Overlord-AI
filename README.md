@@ -13,7 +13,7 @@ Overwatch Studio is a private, self-hosted creative AI workstation. The Overlord
 The initial implementation was demonstrated with Qwen3 4B and SD Turbo. These are examples, not prerequisites or performance guarantees. The original v0.1 chat submits independent prompts; conversation history is not automatically passed to the model. Video, image editing, comprehensive telemetry and cross-model benchmarking are planned rather than promised.
 
 ## Install
-Use the [native Linux instructions](docs/INSTALL.md) for the tested control plane. The optional Compose build is untested. The UI requires an administrator key. Inference requires separately installed engines and weights.
+See the [one-line installers for Windows, WSL, Linux and macOS](docs/INSTALL.md). While the repository is private, use the [private setup instructions](docs/INSTALL.md#private-installation). The optional Compose build is untested. The UI requires an administrator key. Inference requires separately installed engines and weights.
 
 ## Architecture
 See [Architecture](docs/ARCHITECTURE.md). Models and inference engines are replaceable through adapters and capability registration; the UI uses an existing same-origin API. Runtime data and credentials are not part of this repository.
