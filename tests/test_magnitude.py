@@ -50,6 +50,9 @@ with ThreadingHTTPServer(('127.0.0.1',0), Handler) as server:
     assert m['choices'] == [[C['worker'],'magnitude','language']]
     assert m['sha256'] in state['workers'][0]['available']
     assert 'magnitude' not in api(dict(op='advertise'),'worker')['engines']
+    auto = prepare(dict(task='language',prompt='Hello'))
+    assert auto['model']==m['id'] and auto['worker']==C['worker']
+    assert auto['digest']==m['sha256']
     r = dict(task='language',model=m['id'],prompt='Hello')
     for bad in [dict(task='image'),dict(worker='remote'),dict(params={'max_tokens':True})]:
         try: submit(dict(r,**bad))
@@ -67,6 +70,9 @@ assert not magnitude.discover(force=True)
 assert magnitude.error
 api(dict(op='magnitude',enabled=False),'admin')
 assert not magnitude_models()
+try: select(auto)
+except ValueError: pass
+else: raise AssertionError('Pinned request rerouted after disconnect')
 assert get('model','qwen')
 """
 

@@ -3,7 +3,8 @@ from app.registry import validate,fetch,require,discover
 from adapters.native import ADAPTERS
 from adapters.magnitude import Magnitude
 import shutil
-from workers.scheduler import capacity,plan
+from workers.scheduler import capacity
+from app.providers import MagnitudeChat, RegisteredModels, Router
 import os, re, hmac, hashlib, base64, urllib.request, logging
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
@@ -63,43 +64,23 @@ def workers():
             except Exception:pass
         yield dict(w,healthy=False,concurrency=0)
 
+chat_provider = MagnitudeChat(magnitude_models, magnitude)
+registered = RegisteredModels(lambda name: get('model', name), lambda: items('model'), C['reserveMiB'])
+router = Router([chat_provider, registered], C['worker'])
+
 def select(r,queue=False):
-    managed = r['model'].startswith('magnitude:')
-    m = magnitude_models().get(r['model']) if managed else get('model', r['model'])
-    require(m,'Unknown model')
-    require(isinstance(r['prompt'],str) and 0<len(r['prompt'].strip()) and len(r['prompt'].encode())<=3000 and '\0' not in r['prompt'],'Prompt must be 1–3000 bytes')
-    require(r.get('digest',m['sha256'])==m['sha256'],'Model changed since submission')
-    if managed:
-        require(r.get('worker','auto') in ('auto', C['worker']) and
-                r.get('engine','auto') in ('auto','magnitude'), 'Magnitude is local only')
-        require(r['task']=='language', 'Magnitude supports chat only')
-        params = r.get('params', {})
-        require(isinstance(params, dict) and params.keys() <= {'max_tokens'}, 'Unknown Magnitude parameter')
-        lo, hi, default = magnitude.engine['tasks']['language']['max_tokens']
-        limit = params.get('max_tokens', default)
-        require(type(limit) is int and lo <= limit <= hi, 'Invalid token limit')
-        # Magnitude manages placement across RAM, VRAM and disk.
-        w = dict(local(), endpoint='local', engines={'magnitude': magnitude.engine})
-        return w, 'magnitude', m, dict(max_tokens=limit), 0
-    errors=[]
-    for w in workers():
-        if r.get('worker','auto') not in ('auto',w['id']):continue
-        if not w['healthy']:errors.append('Worker offline');continue
-        if m['sha256'] not in w['available']:errors.append('Download and activate on worker');continue
-        if w['endpoint']!='local' and not w['concurrency']:errors.append('Worker busy');continue
-        for k in m['engines']:
-            if r.get('engine','auto') not in ('auto',k):continue
-            e=w['engines'].get(k)
-            try:
-                target=dict(w,free=w['total']) if queue and (w['job'] or w['loaded']) else w
-                params,need=plan(m,e,r['task'],r.get('params',{}),target,C['reserveMiB'])
-                return w,k,m,params,need
-            except ValueError as ex:errors.append(str(ex))
-    raise ValueError('; '.join(errors) or 'No compatible worker or engine')
+    def candidates(provider, catalog, local_only):
+        if not local_only:
+            return workers() if 'model' in r else list(workers())
+        worker = dict(local(), endpoint='local')
+        if provider is chat_provider:
+            chat_provider.advertise(worker, True, catalog)
+        return [worker]
+    return router.select(r, candidates, queue)
 
 def prepare(r):
     w,k,m,p,need=select(r,queue=True)
-    return dict(task=r['task'],model=m['id'],digest=m['sha256'],engine=r.get('engine','auto'),worker=r.get('worker','auto'),prompt=r['prompt'],params=p)
+    return dict(task=r['task'],model=m['id'],digest=m['sha256'],engine=r.get('engine','auto'),worker=w['id'] if 'model' not in r else r.get('worker','auto'),prompt=r['prompt'],params=p)
 def submit(r):
     priority=r.get('priority',0)
     require(type(priority)==int and 0<=priority<=5,'Priority must be 0–5')
@@ -251,7 +232,7 @@ def api(d,role):
         if op=='delegate':
             r=d['request']
             require(r['worker']==C['worker'] and 'workflow' not in r,'Local task required')
-            require(not r.get('model','').startswith('magnitude:'), 'Magnitude cannot be delegated')
+            require(isinstance(r.get('model'), str) and get('model', r['model']), 'Delegation requires a registered model')
             with lock:
                 j=submit(r)
                 save('delegated',dict(id=j['id']))
@@ -280,12 +261,11 @@ def api(d,role):
         ws=list(workers())
         models=[]
         enabled = bool(get('integration', 'magnitude'))
-        catalog = magnitude_models()
+        catalog = chat_provider.models(None)
         for w in ws:
             if w['endpoint'] == 'local' and w['healthy']:
-                w['engines'] = {**w['engines'], 'magnitude': dict(magnitude.engine, healthy=enabled and not magnitude.error)}
-                for m in catalog.values():
-                    w['available'].append(m['sha256'])
+                chat_provider.advertise(w, enabled, catalog)
+                for m in catalog:
                     models.append(dict(m, choices=[[w['id'], 'magnitude', 'language']]))
         for m in items('model'):
             choices=[]
@@ -293,7 +273,7 @@ def api(d,role):
                 if not w['healthy']:continue
                 for k in m['engines']:
                     for t in m['tasks']:
-                        try:plan(m,w['engines'].get(k),t,{},dict(w,free=w['total']),C['reserveMiB'])
+                        try:registered.admit(m,dict(w,free=w['total']),k,t,{})
                         except ValueError:continue
                         choices.append([w['id'],k,t])
             models.append(dict(m,installed=installed(m),active=active(m),progress=downloads.get(m['id']),choices=choices,previous=bool(get('previous',m['id']))))

@@ -128,5 +128,12 @@ for task,model,engine in [('language','qwen','llama'), ('image','turbo','sd')]:
         if status=='done':assert base64.b64decode(payload(result['asset'])['data'])==b'fixture'
 state=api(dict(op='state'),'admin')
 assert len(state['assets'])==2 and len(state['jobs'])==6
+j=submit(dict(workflow='enhance',prompt='a lighthouse'))
+assert [step['model'] for step in j['request']]==['qwen','turbo']
+assert j['request'][0]['worker']==C['worker']
+execute(next_job())
+result=get('job',j['id'])
+assert result['status']=='done', result
+assert get('asset',result['asset'])['request']['prompt']=='fixture'
 """], cwd=data, env=dict(CHILD_ENV, PYTHONPATH=str(ROOT), STUDIO_KEYS=data),
                            check=True, timeout=20)

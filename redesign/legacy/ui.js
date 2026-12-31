@@ -63,10 +63,10 @@ function compatible(t){
 function choose(){
  const t=$('task').value, flow=state.flows[t], c=compatible(t);
  $('params').innerHTML='';
- const ok=flow?flow.steps.every(s=>compatible(s.task).some(x=>x.m.id===s.model)):c.length;
+ const ok=flow?flow.steps.every(s=>compatible(s.task).some(x=>s.model ? x.m.id===s.model : state.workers.some(w=>w.id===x.w&&w.endpoint==='local'))):c.length;
  $('generate').disabled=!ok;
  if(!ok){$('choices').innerHTML='<p class="warn">Unavailable. No active compatible model and worker for this task.</p>';return;}
- if(flow){$('choices').textContent=flow.steps.map(s=>s.model).join(' → ');return;}
+ if(flow){$('choices').textContent=flow.steps.map(s=>s.model||'Automatic local '+s.task).join(' → ');return;}
  $('choices').innerHTML=select('Model','model',[...new Map(c.map(x=>[x.m.id,x.m.name+' · '+x.m.precision]))])+'<div id="eng"></div>';
  $('model').onchange=()=>{
  const filtered=c.filter(x=>x.m.id===$('model').value);
@@ -113,7 +113,7 @@ document.addEventListener('click',async evt=>{
  }
  if(op==='generate'||op==='retry'){
  let request;
- if(op==='retry'){const rs=state.jobs.find(j=>j.id===id).request;request=rs.length===1?rs[0]:{workflow:Object.keys(state.flows).find(k=>state.flows[k].steps.every((s,i)=>s.model===rs[i]?.model)),prompt:rs.at(-1).prompt};}
+ if(op==='retry'){const rs=state.jobs.find(j=>j.id===id).request;request=rs.length===1?rs[0]:{workflow:Object.keys(state.flows).find(k=>state.flows[k].steps.every((s,i)=>s.task===rs[i]?.task&&(!s.model||s.model===rs[i]?.model))),prompt:rs.at(-1).prompt};}
  else{
  const task=$('task').value,prompt=$('prompt').value;
  request=state.flows[task]?{workflow:task,prompt}:{task,prompt,model:$('model').value,worker:$('worker').value,engine:$('engine').value,params:Object.fromEntries([...document.querySelectorAll('[data-param]')].map(el=>[el.dataset.param,el.valueAsNumber]))};
