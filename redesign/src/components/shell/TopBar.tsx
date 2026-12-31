@@ -38,7 +38,7 @@ export function TopBar() {
       <div className="ml-auto flex min-w-0 items-center gap-3">
         <span className="hidden items-center gap-1.5 text-xs text-muted-foreground md:flex">
           <span className="size-1.5 rounded-full bg-success" />
-          {online?"Connected":"Reconnecting…"}
+          {online?"Studio connected":"Reconnecting…"}
         </span>
         <a className="text-xs underline" href="/#control" target="_blank" rel="noopener">Controls</a>
         {localSession

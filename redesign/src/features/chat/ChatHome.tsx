@@ -14,6 +14,7 @@ import { activeProjectPref } from "@/lib/studio-ui";
 import { studio } from "@/services";
 import { useConversations, useModelDefaults } from "@/services/queries";
 import { AUTO_MODEL, type ToolMode } from "@/services/types";
+import { MagnitudeSetup } from "../models/MagnitudeSetup";
 import { ChatControls } from "./ChatControls";
 import { newSessionSignal } from "./chat-ui";
 
@@ -94,6 +95,7 @@ export function ChatHome() {
           </p>
         </div>
 
+        {defaults?.chat === AUTO_MODEL && <MagnitudeSetup firstRun />}
         <PromptComposer
           className="mt-8"
           inputRef={inputRef}

@@ -1,3 +1,4 @@
+import { MagnitudeSetup } from "./MagnitudeSetup";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/studio/EmptyState";
 import { AVAILABILITY_LABEL, AvailabilityDot, ModelSelect } from "@/components/studio/ModelSelect";
@@ -27,8 +28,10 @@ export function ModelsView() {
       <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6">
         <PageHeader
           title="Models"
-          description="Live model registry. Use Controls for installation, activation and advanced settings."
+          description="Choose defaults from models active on a compatible worker."
         />
+
+        <MagnitudeSetup />
 
         <section className="mt-8 grid gap-4 rounded-lg border bg-surface p-4 sm:grid-cols-3" aria-label="Default models">
           {TASKS.map(([task, label]) => (
@@ -54,7 +57,7 @@ export function ModelsView() {
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h3 className="text-sm font-medium">{engine.name}</h3>
                 <p className="text-xs text-muted-foreground">
-                  {engine.health === "not-connected" ? "Not connected" : "Ready"} · {engine.note}
+                  {engine.planned ? "Planned" : engine.health === "not-connected" ? "Engine unavailable" : "Ready"} · {engine.note}
                 </p>
               </div>
               <ul className="mt-3 divide-y rounded-lg border">
@@ -80,13 +83,19 @@ export function ModelsView() {
                             {m.input.join(", ")} → {m.output.join(", ")}
                           </p>
                         </div>
+                        {engine.planned ? <span className="text-xs text-muted-foreground">Planned engine</span> : m.availability !== "ready" ? (
+                          <Button asChild variant="outline" size="sm">
+                            <a href="/#control" target="_blank" rel="noopener">Open Controls ↗</a>
+                          </Button>
+                        ) : (
                         <Button
                           variant={isDefault ? "secondary" : "outline"}
                           size="sm"
-                          disabled={isDefault || m.availability!=="ready"} onClick={() => void setDefault(engine.kind, m.id)}
+                          disabled={isDefault} onClick={() => void setDefault(engine.kind, m.id)}
                         >
-                          {isDefault ? "Selected" : m.availability === "unsupported" ? "Unavailable" : "Select"}
+                          {isDefault ? "Selected" : "Select"}
                         </Button>
+                        )}
                       </li>
                     );
                   })}

@@ -1,6 +1,8 @@
 from app.jobs import *
 from app.registry import validate,fetch,require,discover
 from adapters.native import ADAPTERS
+from adapters.magnitude import Magnitude
+import shutil
 from workers.scheduler import capacity,plan
 import os, re, hmac, hashlib, base64, urllib.request, logging
 from pathlib import Path
@@ -22,6 +24,14 @@ for k,e in engines.items():
         adapters[k]=ADAPTERS[e['adapter']](C)
         e['healthy']=adapters[k].health(e)
     else:e['healthy']=False
+magnitude = Magnitude()
+adapters['magnitude'] = magnitude
+
+def magnitude_models():
+    if get('integration', 'magnitude'):
+        return magnitude.discover()
+    return {}
+
 for m in read('models/registry.json'):
     if not get('model',m['id']):save('model',validate(m))
 for k,v in read('workers/registry.json').items():
@@ -54,10 +64,23 @@ def workers():
         yield dict(w,healthy=False,concurrency=0)
 
 def select(r,queue=False):
-    m=get('model',r['model'])
+    managed = r['model'].startswith('magnitude:')
+    m = magnitude_models().get(r['model']) if managed else get('model', r['model'])
     require(m,'Unknown model')
     require(isinstance(r['prompt'],str) and 0<len(r['prompt'].strip()) and len(r['prompt'].encode())<=3000 and '\0' not in r['prompt'],'Prompt must be 1–3000 bytes')
     require(r.get('digest',m['sha256'])==m['sha256'],'Model changed since submission')
+    if managed:
+        require(r.get('worker','auto') in ('auto', C['worker']) and
+                r.get('engine','auto') in ('auto','magnitude'), 'Magnitude is local only')
+        require(r['task']=='language', 'Magnitude supports chat only')
+        params = r.get('params', {})
+        require(isinstance(params, dict) and params.keys() <= {'max_tokens'}, 'Unknown Magnitude parameter')
+        lo, hi, default = magnitude.engine['tasks']['language']['max_tokens']
+        limit = params.get('max_tokens', default)
+        require(type(limit) is int and lo <= limit <= hi, 'Invalid token limit')
+        # Magnitude manages placement across RAM, VRAM and disk.
+        w = dict(local(), endpoint='local', engines={'magnitude': magnitude.engine})
+        return w, 'magnitude', m, dict(max_tokens=limit), 0
     errors=[]
     for w in workers():
         if r.get('worker','auto') not in ('auto',w['id']):continue
@@ -123,7 +146,7 @@ def execute(j):
             if w['endpoint']=='local':
                 a=adapters[k]
                 if a.loaded!=m['sha256']:unload()
-                metrics=a.run(engines[k],m,path(m),r['prompt'],p,out,progress)
+                metrics=a.run(w['engines'][k],m,path(m),r['prompt'],p,out,progress)
                 idle=time.monotonic()
                 if not C['residencySeconds']:unload()
             else:
@@ -228,6 +251,7 @@ def api(d,role):
         if op=='delegate':
             r=d['request']
             require(r['worker']==C['worker'] and 'workflow' not in r,'Local task required')
+            require(not r.get('model','').startswith('magnitude:'), 'Magnitude cannot be delegated')
             with lock:
                 j=submit(r)
                 save('delegated',dict(id=j['id']))
@@ -239,9 +263,30 @@ def api(d,role):
             if j['status']=='done':j.update(payload(j['asset']))
             return j
         raise ValueError('Worker operation denied')
+    if op == 'recommend':
+        require(get('integration', 'magnitude'), 'Connect Magnitude first')
+        return dict(text=magnitude.recommendations())
+    if op == 'magnitude':
+        if d.get('enabled') is False:
+            sql("DELETE FROM data WHERE kind='integration' AND id='magnitude'")
+        else:
+            if d.get('start') is True:
+                magnitude.start_service()
+            magnitude.discover(force=True)
+            require(not magnitude.error, magnitude.error)
+            save('integration', dict(id='magnitude'))
+        return {}
     if op=='state':
         ws=list(workers())
         models=[]
+        enabled = bool(get('integration', 'magnitude'))
+        catalog = magnitude_models()
+        for w in ws:
+            if w['endpoint'] == 'local' and w['healthy']:
+                w['engines'] = {**w['engines'], 'magnitude': dict(magnitude.engine, healthy=enabled and not magnitude.error)}
+                for m in catalog.values():
+                    w['available'].append(m['sha256'])
+                    models.append(dict(m, choices=[[w['id'], 'magnitude', 'language']]))
         for m in items('model'):
             choices=[]
             for w in ws:
@@ -252,7 +297,9 @@ def api(d,role):
                         except ValueError:continue
                         choices.append([w['id'],k,t])
             models.append(dict(m,installed=installed(m),active=active(m),progress=downloads.get(m['id']),choices=choices,previous=bool(get('previous',m['id']))))
-        return dict(models=models,workers=ws,jobs=items('job')[:100],assets=items('asset'),flows=flows)
+        return dict(magnitude=dict(enabled=enabled, cli=bool(magnitude.cli), error=magnitude.error if enabled else None,
+                                   diskMiB=shutil.disk_usage(MODELS).free // 2**20),
+                    models=models,workers=ws,jobs=items('job')[:100],assets=items('asset'),flows=flows)
     if op=='submit':
         with lock:
             require(not any(type(v)==int for v in downloads.values()),'Wait for the current download')
@@ -330,4 +377,6 @@ def serve(server):
         if j['status'] in ('running','queued'):save('job',dict(j,status='failed',progress='Interrupted by service stop'))
     threading.Thread(target=loop,daemon=True).start()
     try:server.serve_forever()
-    finally:unload()
+    finally:
+        unload()
+        magnitude.shutdown()

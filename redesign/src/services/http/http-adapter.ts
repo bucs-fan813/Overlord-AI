@@ -1,3 +1,4 @@
+import { AUTO_MODEL } from "../types"
 import type { StudioAdapter } from "../adapter"
 import type { Asset, Job, Conversation, Project, TaskKind, SendMessageInput, ModelDescriptor, ModelDefaults, EngineDescriptor } from "../types"
 
@@ -5,9 +6,9 @@ interface HttpAdapterConfig {baseUrl:string;fetch?:typeof fetch}
 type Request = {task:string;model:string;prompt:string;params:Record<string,number>}
 type RecordJob = {id:string;request:Request[];created:number;status:string;progress:string;asset?:string}
 type Output = {id:string;request:Request;job:string;created:number;engine:string}
-type Worker = {id:string;name:string;healthy:boolean;available:string[];free:number;total:number;cpu:number;concurrency:number;engines:Record<string,{healthy:boolean;version:string;tasks?:Record<string,unknown>}>}
-type Model = {id:string;name:string;precision:string;sha256:string;size:number;architecture:string;engines:string[];tasks:string[];choices:string[][];installed:boolean}
-type State = {jobs:RecordJob[];assets:Output[];models:Model[];workers:Worker[]}
+type Worker = {endpoint:string;id:string;name:string;healthy:boolean;available:string[];free:number;total:number;cpu:number;concurrency:number;engines:Record<string,{healthy:boolean;adapter?:string;version?:string;tasks?:Record<string,unknown>}>}
+type Model = {id:string;name:string;precision:string;sha256:string;size:number;architecture:string;engines:string[];tasks:string[];choices:string[][];installed:boolean;active:boolean}
+type State = {magnitude:{cli:boolean;enabled:boolean;error:string|null;diskMiB:number};jobs:RecordJob[];assets:Output[];models:Model[];workers:Worker[]}
 let key='', config:HttpAdapterConfig
 export let localSession = false
 let state:State
@@ -54,7 +55,7 @@ function ready(m:Model,t:string){
 }
 function pick(k:TaskKind,requested?:string){
  const choices=state.models.filter(m=>ready(m,task(k)))
- const wanted=requested&&requested!=='auto'?requested:prefs.defaults[k]
+ const wanted=requested ?? prefs.defaults[k]
  const selected=choices.find(m=>m.id===wanted)
  if(requested&&requested!=='auto'&&!selected)throw Error('This model is not active on a compatible worker.')
  return selected?.id??choices[0]?.id??'auto'
@@ -158,11 +159,32 @@ export function createHttpAdapter(c:HttpAdapterConfig):StudioAdapter{
  async clearFinished(){prefs.cleared=jobs().filter(j=>!['queued','running'].includes(j.status)).map(j=>j.id);persist()}
  },
  models:{
- async list(){return state.models.map((m):ModelDescriptor=>({id:m.id,name:m.name,summary:m.architecture+' · '+m.precision,engineId:m.engines[0]!,capabilities:m.tasks.map(t=>t==='language'?'chat':t==='image'?'text-to-image':t==='edit'?'image-to-image':t==='image-to-video'?'image-to-video':'text-to-video'),input:['text'],output:[m.tasks[0]==='language'?'text':m.tasks[0]==='image'?'image':'video'],availability:m.tasks.some(t=>ready(m,t))?'ready':m.installed?'standby':'unsupported',footprint:(m.size/1e9).toFixed(2)+' GB'}))},
- async listEngines(){return state.workers.filter(w=>w.healthy).flatMap(w=>Object.entries(w.engines).map(([id,e]):EngineDescriptor=>({id,name:id,kind:e.tasks?.['image']?'image':e.tasks?.['video']?'video':'chat',health:e.healthy?'healthy':'not-connected',note:w.name+' · '+(e.version??'planned')})))},
- getDefaults:async()=>({chat:pick('chat'),image:pick('image'),video:pick('video')}),
- async setDefault(t,i){prefs.defaults[t]=pick(t,i);persist()}
+ async list(){return state.models.map((m):ModelDescriptor=>({id:m.id,name:m.name,summary:m.architecture+' · '+m.precision,engineId:m.engines[0]!,capabilities:m.tasks.map(t=>t==='language'?'chat':t==='image'?'text-to-image':t==='edit'?'image-to-image':t==='image-to-video'?'image-to-video':'text-to-video'),input:['text'],output:[m.tasks[0]==='language'?'text':m.tasks[0]==='image'?'image':'video'],availability:m.tasks.some(t=>ready(m,t))?'ready':m.active?'offline':m.installed?'standby':'unsupported',footprint:m.engines[0]==='magnitude'?'Managed by Magnitude':(m.size/1e9).toFixed(2)+' GB'}))},
+ async listEngines(){return state.workers.filter(w=>w.healthy).flatMap(w=>Object.entries(w.engines).map(([id,e]):EngineDescriptor=>({id,name:id,kind:e.tasks?.['image']?'image':e.tasks?.['video']?'video':'chat',health:e.healthy?'healthy':'not-connected',planned:!e.adapter&&!e.healthy,note:[w.name,e.version].filter(Boolean).join(' · ')})))},
+ getDefaults:async()=>({chat:prefs.defaults.chat===AUTO_MODEL?AUTO_MODEL:pick('chat'),image:pick('image'),video:pick('video')}),
+ async setDefault(t,i){prefs.defaults[t]=i===AUTO_MODEL?AUTO_MODEL:pick(t,i);persist()}
  },
  status:{async get(){return {mode:'live',hostLabel:'Local workers',updatedAt:Date.now(),resources:state.workers.filter(w=>w.healthy).map(w=>({id:w.id,label:w.name+' · RAM',detail:w.cpu+' CPUs · '+w.concurrency+' free slots',used:w.total-w.free,total:w.total,unit:'MiB'}))}}}
  }
+}
+
+
+export function localSetup(){
+ const worker=state.workers.find(w=>w.endpoint==='local')
+ return {...state.magnitude,cpu:worker?.cpu,ram:worker?.total,
+   models:state.models.filter(m=>m.engines[0]==='magnitude' && ready(m,'language'))}
+}
+
+export async function connectMagnitude(enabled:boolean,start=false){
+ await call('magnitude',{enabled,start})
+ if(refreshing)await refreshing
+ await refresh()
+}
+
+export async function testMagnitude(model:string){
+ return submit('chat',model,'Reply with a short greeting.',{},null)
+}
+
+export async function recommendMagnitude(){
+ return (await call<{text:string}>('recommend')).text
 }

@@ -5,9 +5,9 @@ import { AUTO_MODEL, modelSupportsTask, type Availability, type TaskKind } from 
 
 export const AVAILABILITY_LABEL: Record<Availability, string> = {
   ready: "Ready",
-  standby: "Standby",
-  offline: "Offline",
-  unsupported: "Not connected",
+  standby: "Downloaded · inactive",
+  offline: "Active · no compatible worker",
+  unsupported: "Not downloaded",
 };
 
 export function AvailabilityDot({ availability }: { availability: Availability }) {
@@ -43,9 +43,9 @@ export function ModelSelect({
   const { data: models = [] } = useModels();
   const options = models.filter((m) => m.availability === "ready" && modelSupportsTask(m, task));
   return (
-    <Select value={value} onValueChange={onChange}>
+    <Select disabled={!options.length} value={options.some(m => m.id === value) ? value : includeAuto && options.length ? AUTO_MODEL : ""} onValueChange={onChange}>
       <SelectTrigger {...(id ? { id } : {})} aria-label="Model" className={cn("h-8 gap-1.5 text-xs", className)}>
-        <SelectValue placeholder="Model" />
+        <SelectValue placeholder={options.length ? "Choose a model" : "No ready models"} />
       </SelectTrigger>
       <SelectContent>
         {includeAuto ? <SelectItem value={AUTO_MODEL}>Auto</SelectItem> : null}

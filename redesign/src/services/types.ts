@@ -39,6 +39,7 @@ export interface ModelDescriptor {
 export type EngineHealth = "healthy" | "idle" | "not-connected";
 
 export interface EngineDescriptor {
+  planned?: boolean;
   id: string;
   name: string;
   kind: TaskKind;

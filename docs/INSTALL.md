@@ -220,6 +220,19 @@ Open http://127.0.0.1:8771/ and use the key in `$HOME/.overwatch-studio-test/key
 
 Use a separate data directory and admin key for each instance. Each local worker runs one job at a time. Remote workers require dedicated loopback SSH tunnels and paired worker secrets.
 
+## Local chat with Magnitude
+
+1. Install [Magnitude Desktop or the CLI](https://github.com/magnitudedev/magnitude#get-started) in the same environment as Studio. For native Windows use the Windows build. For WSL use the Linux CLI inside the same distribution. Restart Studio after adding the CLI to PATH.
+2. Open **Models** or the setup panel in a new chat. Choose **Start and connect** if Studio sees the CLI. If you already opened Desktop or started `magnitude serve`, choose **Connect Magnitude**. Studio uses only `127.0.0.1:10100`. Keep both programs in the same network namespace.
+3. Choose **Recommend models** with the CLI, or **Open Magnitude** to see hardware recommendations. Check license terms, disk space on Magnitude’s storage drive and download size. Download one chat model there. The CLI alternative is `magnitude models recommend` followed by `magnitude models pull MODEL_ID` using the exact ID. Recommendations and downloads may require internet access.
+4. Within a few seconds of the model appearing in Magnitude's inference API, select it and choose **Test chat** on Studio’s Models page. Check **Jobs** for progress and **Recent** for the greeting. The first request may take longer while Magnitude loads the model.
+
+Studio remembers the connection in its data directory. If the service stops, restart it and select **Refresh**. **Disconnect** removes the integration without deleting model files. A CLI service started by Studio stops when Studio exits normally. Desktop and independently started services stay open.
+
+**Auto** picks the first available Magnitude model, then falls back to an active compatible model such as llama.cpp when Magnitude is unavailable. You can select a specific default instead. Failed requests are never replayed automatically. Magnitude manages its own model files, hardware placement and memory. Studio records the API model ID, not a verified checksum of the weights. Images still require a separate engine.
+
+See the [local API](https://docs.magnitude.dev/api/overview) and [CLI reference](https://docs.magnitude.dev/reference).
+
 ## Optional CPU inference
 
 Stop Studio with Ctrl+C and work from the project folder. Use binaries built for your operating system and CPU. For Chat, install `llama-server` and leave local port 18771 free. For Images, install `sd-cli`. Add the binaries to `PATH` or set absolute paths in your private platform file.
