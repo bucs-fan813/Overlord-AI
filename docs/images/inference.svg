@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 164" xmlns:xlink="http://www.w3.org/1999/xlink" width="960" height="164" role="img" aria-labelledby="title">
+  <title id="title">Studio sends requests to the API and scheduler, which selects a worker to run the model.</title>
+  <defs>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M0 24V0H24" fill="none" stroke="#19374b"/>
+    </pattern>
+    <g id="link" fill="#ff881a">
+      <path d="M0 0h102v3H0zM118 0h32v3h-32z"/>
+      <path d="m96 -7 10 8-10 9h6l10-9-10-8zm12 0 10 8-10 9h6l10-9-10-8z"/>
+    </g>
+    <g id="dial" fill="#072438" stroke="#42eaff" stroke-width="2">
+      <circle r="35" stroke-dasharray="48 7"/>
+      <circle r="41" fill="none" stroke-dasharray="2 6" opacity=".55"/>
+      <path d="M-6-44H6L0-36Z" fill="#ff881a" stroke="none"/>
+    </g>
+  </defs>
+  <rect width="960" height="164" rx="12" fill="#061522"/>
+  <rect width="960" height="164" rx="12" fill="url(#grid)"/>
+  <use xlink:href="#link" x="165" y="65"/><use xlink:href="#link" x="405" y="65"/><use xlink:href="#link" x="645" y="65"/>
+  <use xlink:href="#dial" x="120" y="66"/><use xlink:href="#dial" x="360" y="66"/><use xlink:href="#dial" x="600" y="66"/><use xlink:href="#dial" x="840" y="66"/>
+  <g fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round">
+    <rect x="100" y="51" width="40" height="26" rx="3"/>
+    <path d="M100 59h40m-20 18v6m-10 0h20M341 54h38v24h-38zm0 12h38m-32-6h6m-6 12h6"/>
+    <path d="M586 52h28v28h-28zm8 8h12v12h-12zm-2-15v7m8-7v7m8-7v7m-16 28v7m8-7v7m8-7v7m-29-29h7m-7 8h7m-7 8h7m28-16h7m-7 8h7m-7 8h7"/>
+    <path d="m840 45 19 11v21l-19 11-19-11V56zm-19 11 19 11 19-11m-19 11v21"/>
+  </g>
+  <g text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-weight="bold" font-size="19" fill="white">
+    <text x="120" y="139">Browser</text><text x="360" y="139">API + scheduler</text>
+    <text x="600" y="139">Worker</text><text x="840" y="139">Engine + model</text>
+  </g>
+</svg>
