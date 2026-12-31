@@ -9,13 +9,14 @@
         Get-Content -Raw .\install.sh
     }
     Install-Overlord --help
-    foreach ($option in '--engine=invalid','--branch=..','--branch=/bad','--branch=-oops','--branch=test.lock','--branch=foo//bar','--port=0','--port=65536','--install-dir=relative','--data-dir=relative') {
+    foreach ($option in '--create-wsl-user','--wsl-user=-bad','--engine=invalid','--branch=..','--branch=/bad','--branch=-oops','--branch=test.lock','--branch=foo//bar','--port=0','--port=65536','--install-dir=relative','--data-dir=relative') {
         $rejected = $false
         try { Install-Overlord $option } catch { $rejected = $true }
         if (!$rejected) { throw "Accepted invalid option $option" }
     }
     $script:calls = @()
     $script:hasUbuntu = $false
+    $script:lookup = 0
     $script:root = $false
     function code.cmd {
         $script:calls += "code $args"
@@ -25,6 +26,8 @@
         $script:calls += "wsl $args"
         $global:LASTEXITCODE = 0
         if ($args[0] -eq '--list' -and $script:hasUbuntu) { "U`0b`0u`0n`0t`0u`0" }
+        if ($args -contains 'getent') { $global:LASTEXITCODE = $script:lookup }
+        if ($args -contains 'useradd') { $script:lookup = 0 }
         if ($args -contains 'id') { if ($script:root) { '0' } else { '1000' } }
         if ($args -contains 'uname') { '6.6-microsoft-standard-WSL2' }
         if ($args -contains 'wslpath') { '/mnt/c/tmp/install.sh' }
@@ -51,6 +54,28 @@
     if ($script:calls -like 'setup *') { throw 'Reinstalled Ubuntu' }
     if (!($script:calls -like 'wsl -d Ubuntu --user example --exec bash /mnt/c/tmp/install.sh --engine=wsl --branch=feat/test --install-dir=/home/example/Studio --test --start')) {
         throw "Options not forwarded: $script:calls"
+    }
+    $script:calls = @()
+    $script:lookup = 2
+    try {
+        Install-Overlord --engine=wsl --wsl-user=studio
+        throw 'Missing account was accepted'
+    } catch {
+        if ($_.Exception.Message -notlike '*does not exist*--create-wsl-user*') { throw }
+    }
+    Install-Overlord --engine=wsl --wsl-user=studio --create-wsl-user --dry-run
+    if ($script:calls -like '*useradd*') { throw 'Unexpected account creation' }
+    1..2 | ForEach-Object { Install-Overlord --engine=wsl --wsl-user=studio --create-wsl-user }
+    if (@($script:calls -like 'wsl -d Ubuntu --user root --exec useradd -m -s /bin/bash studio').Count -ne 1) {
+        throw 'Expected exactly one useradd call'
+    }
+    if ($script:calls -like '*bash /mnt/*--create-wsl-user*') { throw 'PowerShell flag leaked to Bash' }
+    $script:lookup = 1
+    try {
+        Install-Overlord --engine=wsl --wsl-user=studio --create-wsl-user
+        throw 'Lookup error ignored'
+    } catch {
+        if ($_.Exception.Message -notlike '*lookup failed*') { throw }
     }
     Write-Host 'PowerShell options and both WSL branches passed.'
     $script:calls = @()

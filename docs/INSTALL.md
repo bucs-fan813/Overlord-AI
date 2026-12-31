@@ -37,7 +37,7 @@ If Ubuntu is missing, the installer requests administrator access to [install WS
 
 Run `wsl -d Ubuntu -- id -un` in PowerShell. If it prints `root`, add `--wsl-user=studio` to the installer command to use an existing regular Ubuntu account named `studio`. Substitute your account name as needed. This option leaves the WSL default user unchanged.
 
-If you have no regular Ubuntu account, you can create one with `wsl -d Ubuntu -u root -- useradd -m -s /bin/bash studio`. This creates a home directory without granting sudo access. If prerequisites are missing, install the [Linux packages](#linux) as root first. Open that account's shell with `wsl -d Ubuntu -u studio --cd ~`.
+If you have no regular Ubuntu account, add `--wsl-user=studio --create-wsl-user` to the PowerShell command. This creates the account and home directory once, with no password or sudo privileges. Subsequent runs reuse the account. If prerequisites are missing, install the [Linux packages](#linux) as root first. Open that account's shell with `wsl -d Ubuntu -u studio --cd ~`.
 
 In administrator PowerShell, run `wsl --install -d Ubuntu` if Ubuntu is missing. After restarting, run `wsl -d Ubuntu` and finish creating your account. In a second PowerShell window, check that `wsl --list --verbose` shows version 2. If it shows version 1, back up your Linux files, close Ubuntu and run `wsl --set-version Ubuntu 2`.
 
@@ -112,6 +112,7 @@ irm https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/main/in
 | `--engine` | Select `linux`, `mac`, `wsl` or `windows`. Bash detects its host. Windows PowerShell defaults to WSL. |
 | `--branch=NAME` | Select a Git branch for setup and updates. Defaults to `main`. Incompatible with `--local`. |
 | `--wsl-user=NAME` | Run WSL setup as an existing Ubuntu user. PowerShell only. |
+| `--create-wsl-user` | Create the named Ubuntu user only when missing. Requires `--wsl-user=NAME`. |
 | `--install-dir` | Create a new folder. The installer stops if it exists. Keep `.tools` and `.venv` in place. |
 | `--data-dir` | Store keys and data outside the checkout. Requires `--start`. |
 | `--port` | Choose a port from 1 to 65535. Requires `--start`. |

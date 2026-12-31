@@ -5,6 +5,7 @@ function Install-Overlord {
     $branch = 'main'
     $branchSet = $false
     $wslUser = $null
+    $createWslUser = $false
     $bashArgs = @()
     $dest = $null
     $data = $null
@@ -15,7 +16,11 @@ function Install-Overlord {
     $localSource = $false
     $start = $false
     foreach ($option in $args) {
-        if ($option -match '^--wsl-user=([a-z_][a-z0-9_-]*)$') {
+        if ($option -eq '--create-wsl-user') {
+            $createWslUser = $true
+            continue
+        }
+        if ($option -cmatch '^--wsl-user=([a-z_][a-z0-9_-]{0,31})$') {
             $wslUser = $Matches[1]
             continue
         }
@@ -36,7 +41,7 @@ function Install-Overlord {
             '^--local$' { $localSource = $true }
             '^--start$' { $start = $true }
             '^--help$' {
-                Write-Output 'Install-Overlord --engine=wsl|windows|linux|mac [--branch=main] [--wsl-user=NAME] [--install-dir=PATH] [--data-dir=PATH] [--port=8770] [--test] [--start] [--dry-run] [--repair] [--rebuild] [--update | --local]'
+                Write-Output 'Install-Overlord --engine=wsl|windows|linux|mac [--branch=main] [--wsl-user=NAME [--create-wsl-user]] [--install-dir=PATH] [--data-dir=PATH] [--port=8770] [--test] [--start] [--dry-run] [--repair] [--rebuild] [--update | --local]'
                 return
             }
             default { throw 'Invalid option. Run Install-Overlord --help.' }
@@ -44,6 +49,7 @@ function Install-Overlord {
     }
     if ($localSource -and $branchSet) { throw '--local cannot select a Git branch.' }
     if ($wslUser -and $engine -ne 'wsl') { throw '--wsl-user requires --engine=wsl.' }
+    if ($createWslUser -and !$wslUser) { throw '--create-wsl-user requires --wsl-user=NAME.' }
     $ubuntu = @('-d','Ubuntu')
     if ($wslUser) { $ubuntu += @('--user', $wslUser) }
     if ($localSource -and $update) { throw '--local cannot update from Git.' }
@@ -163,6 +169,7 @@ function Install-Overlord {
                 Invoke-Tool "$dest\.venv\Scripts\python.exe" -I -B "$dest\scripts\reconcile.py" @flags
             } else { Write-Host 'Prepare Python 3.14.4, Node 22.22.1 and build the interface.' }
         } else { Write-Host "Prepare $engine if needed, then run the Bash installer for $branch." }
+        if ($createWslUser) { Write-Host "Create regular Ubuntu user $wslUser only if missing." }
         if ($flags -contains '--test') { Write-Host 'Run tests.' }
         if ($start) {
             if (!$port) { $port = 8770 }
@@ -196,6 +203,19 @@ function Install-Overlord {
                 if ($proc.ExitCode -notin 0,3010) { throw "WSL setup failed: $($proc.ExitCode)" }
                 Write-Host 'Restart Windows if prompted. Open Ubuntu to create your user, then rerun this command.'
                 return
+            }
+            if ($wslUser) {
+                # Resolve the name before passing --user to WSL. Only getent status 2 means absent.
+                wsl.exe -d Ubuntu --exec getent passwd $wslUser | Out-Null
+                $lookup = $LASTEXITCODE
+                if ($lookup -eq 2) {
+                    if (!$createWslUser) {
+                        throw "Ubuntu user '$wslUser' does not exist. Add --create-wsl-user to create it without sudo, or select an existing user."
+                    }
+                    Invoke-Tool wsl.exe -d Ubuntu --user root --exec useradd -m -s /bin/bash $wslUser
+                } elseif ($lookup -ne 0) {
+                    throw "Ubuntu account lookup failed (exit $lookup). Check wsl -d Ubuntu --exec getent passwd $wslUser."
+                }
             }
             $uid = Invoke-Tool wsl.exe @ubuntu --exec id -u
             if ($uid -eq '0') {
