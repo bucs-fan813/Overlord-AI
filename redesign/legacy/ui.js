@@ -1,4 +1,4 @@
-export function control(){
+export function control(localKey){
 'use strict';
 const $=id=>document.getElementById(id), pages=['Dashboard','Workspace','Models','Engines','Workers','Assets'];
 let auth='',state,page='Dashboard',url,fetching=false;
@@ -11,6 +11,7 @@ const select=(label,id,values)=>`<label>${label}<select id="${id}">${opts(values
 const message=e=>$('notice').textContent=e.message||e;
 async function api(op,d={}){
  const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth},body:JSON.stringify({op,...d})});
+ if(localKey && r.status===401){location.reload();throw Error('Session expired');}
  const v=await r.json(); if(!r.ok)throw Error(v.error);return v;
 }
 function navigate(p){
@@ -42,7 +43,7 @@ function render(first=false){
  }
  if(page==='Models'){
  if(first)v.innerHTML='<details><summary>Import or replace a model</summary><p>Discover a repository, select a pinned file and review all manifest fields. Only approve trusted artifacts after checking the license.</p><input id="repo" placeholder="owner/repository">'+btn('Discover','discover')+'<div id="found"></div><textarea id="manifest" placeholder="Paste reviewed JSON manifest"></textarea>'+btn('Approve registration','register')+'</details>';
- l.innerHTML=models.map(m=>`<article><div class="row"><h2>${esc(m.name)}</h2><span>${m.active?'Active':m.installed?'Downloaded':'Registered'} · ${m.choices.length?'Compatible':'Unavailable'} · ${assets.some(x=>x.request.digest===m.sha256)?'Verified run':'Untested'}</span></div><small>${esc(m.repo)} @ ${esc(m.revision)}</small><p>${esc(m.license)} · ${(m.size/1e9).toFixed(2)} GB · ${esc(m.precision)} · ${esc(m.engines.join(', '))}</p>
+ l.innerHTML=models.filter(m=>m.engines[0]!=='magnitude').map(m=>`<article><div class="row"><h2>${esc(m.name)}</h2><span>${m.active?'Active':m.installed?'Downloaded':'Registered'} · ${m.choices.length?'Compatible':'Unavailable'} · ${assets.some(x=>x.request.digest===m.sha256)?'Verified run':'Untested'}</span></div><small>${esc(m.repo)} @ ${esc(m.revision)}</small><p>${esc(m.license)} · ${(m.size/1e9).toFixed(2)} GB · ${esc(m.precision)} · ${esc(m.engines.join(', '))}</p>
  ${typeof m.progress==='number'?'<progress value="'+m.progress+'" max="'+m.size+'"></progress>':esc(m.progress)}
  <div class="actions">${btn('Manifest','manifest',m.id)}${btn('Download','download',m.id,!m.approved||m.installed)}${btn(m.active?'Deactivate':'Activate',m.active?'deactivate':'activate',m.id,!m.installed)}${btn('Unload','unload',m.id)}${btn('Remove file','remove',m.id,!m.installed)}${m.previous?btn('Roll back','rollback',m.id):''}</div></article>`).join('');
  }
@@ -88,7 +89,14 @@ async function refresh(){
  finally{fetching=false;}
 }
 $('login').onsubmit=e=>{e.preventDefault();auth=$('secret').value;$('secret').value='';refresh();};
-$('logout').onclick=()=>location.reload();
+if(localKey){
+ auth=localKey;
+ const label=document.createElement('small');
+ label.textContent='Login off';
+ $('logout').replaceWith(label);
+ $('login').hidden=true;
+ refresh().then(()=>{if(state)navigate(page);});
+}else $('logout').onclick=()=>location.reload();
 $('close').onclick=()=>document.querySelector('dialog').close();
 let discovered=[];
 document.addEventListener('click',async evt=>{

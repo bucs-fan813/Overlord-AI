@@ -1,6 +1,6 @@
 import "sonner/dist/styles.css"
 import {createRoot} from "react-dom/client"
-import {useState} from "react"
+import {useEffect,useState} from "react"
 import {RouterProvider} from "@tanstack/react-router"
 import {getRouter} from "./router"
 import {connect} from "./services/http/http-adapter"
@@ -9,10 +9,18 @@ import legacyHtml from "../legacy/index.html?raw"
 import legacyStyle from "../legacy/style.css?raw"
 import {ApertureMark} from "./components/shell/Wordmark"
 
+const session = document.querySelector<HTMLMetaElement>('meta[name="studio-session"]')
+const localKey = session?.content
+session?.remove()
+
 function SignIn(){
  const [error,setError]=useState(""),[busy,setBusy]=useState(false)
  const [router,setRouter]=useState<ReturnType<typeof getRouter>>()
+ useEffect(()=>{
+   if(localKey) connect(localKey,true).then(()=>setRouter(getRouter())).catch(()=>setError("Local session expired. Reload this page."))
+ },[])
  if(router)return <RouterProvider router={router}/>
+ if(localKey)return <main role="status" className="grid min-h-dvh place-items-center">{error || "Opening Studio…"}</main>
  return <main className="grid min-h-dvh place-items-center p-6">
  <form className="w-full max-w-sm rounded-2xl border bg-surface p-8 space-y-5" onSubmit={async e=>{
  e.preventDefault();const input=e.currentTarget.elements.namedItem("secret") as HTMLInputElement
@@ -28,5 +36,5 @@ if(location.hash==='#control'){
  document.querySelector('link[rel=stylesheet]')?.remove()
  const sheet=new CSSStyleSheet();sheet.replaceSync(legacyStyle);document.adoptedStyleSheets=[sheet]
  document.body.innerHTML=legacyHtml.split('<body>')[1]!.split('</body>')[0]!
- import('../legacy/ui.js').then(m=>m.control())
+ import('../legacy/ui.js').then(m=>m.control(localKey))
 }else createRoot(document.getElementById('root')!).render(<SignIn/>)

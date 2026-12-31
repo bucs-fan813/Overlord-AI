@@ -1,19 +1,214 @@
-# Self-hosted setup
+# Install Overwatch Studio
 
-## Native Linux
+Choose one command for your computer. Each command sets up Studio in your home folder, runs the tests and starts the server. Repeat the same command to resume setup or start Studio again. Engines and models for Chat and Images are [optional downloads](#optional-cpu-inference).
 
-Use a dedicated account and a fresh checkout. The tested toolchain was Linux x86-64 under WSL2, Python 3.14.4 with SQLite, Bash, Node 22.22.1 and npm 9.2.0. Python uses only the standard library. Node is needed for builds and frontend tests. The production server serves the compiled Lovable-derived interface itself.
+The public installer requires no GitHub account or token. Review [install.sh](../install.sh) or [install.ps1](../install.ps1) before running remote code. The standard commands require both installers on `main`. To try a pull request before it merges, [test a branch](#test-a-branch).
 
-```sh
-git clone --branch v0.1.0 https://github.com/bucs-fan813/Overlord-AI.git
-cd Overlord-AI
-(cd redesign && npm ci --legacy-peer-deps --no-audit --no-fund && npm run build)
-python3 -m app
+## Test a branch
+
+Use the same branch in the download URL and the installer arguments. Only run code from a branch you trust. This PowerShell example tests the installer branch in Ubuntu on WSL. For native Windows, replace `--engine=wsl` with `--engine=windows`.
+
+```powershell
+$b='feat/repeatable-studio-installers'; irm "https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/$b/install.ps1?$(Get-Random)" -ErrorAction Stop | iex; Install-Overlord --engine=wsl --branch=$b --port=8870 --test --start
 ```
 
-Open http://127.0.0.1:8770/ and unlock with the contents of the generated file `~/.overwatch-studio/keys/admin`. Use a trusted local editor. Keep this key private. Controls at `/#control` opens separately and requires its own unlock. Lock each tab when finished. Verify System shows a healthy local worker. Without engines, model choices will be empty. To check the static server from another terminal run `curl -fsS http://127.0.0.1:8770/ >/dev/null`.
+In Bash, run the following command from Ubuntu, Debian or macOS.
 
-Stop with Ctrl+C. To change defaults, set these before starting the process.
+```bash
+b=feat/repeatable-studio-installers; bash <(curl -fsSL "https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/$b/install.sh") --branch="$b" --port=8870 --test --start
+```
+
+Open http://127.0.0.1:8870/ after startup. Changing the port alone still uses your default data. If you already use Studio, choose separate `--install-dir` and `--data-dir` paths. Repeat the branch argument on later runs. The installer refuses to switch an existing checkout to another branch.
+
+## Windows
+
+Open **PowerShell** as your regular user. Both options install Visual Studio Code if missing. Approve the Windows prompts for missing software. If `winget` is unavailable, install [App Installer](https://learn.microsoft.com/en-us/windows/package-manager/winget/) from Microsoft Store.
+
+**WSL 2 with Ubuntu** (default)
+
+```powershell
+irm https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/main/install.ps1 | iex; Install-Overlord --engine=wsl --test --start
+```
+
+If Ubuntu is missing, the installer requests administrator access to [install WSL and Ubuntu](https://learn.microsoft.com/en-us/windows/wsl/install). Restart if prompted, open Ubuntu, create your Linux username and password, then run the same command again. The installer uses Ubuntu's home folder and adds the VS Code WSL extension.
+
+<details>
+<summary>Check or install WSL manually</summary>
+
+Run `wsl -d Ubuntu -- id -un` in PowerShell. If you already use root in WSL, pass `--wsl-user=root` explicitly. This runs the installer, dependency scripts and Studio with root privileges. Only use trusted branches. No account is created and the WSL default stays unchanged. To use a regular Ubuntu account, pass its name instead.
+
+If you have no regular Ubuntu account, add `--wsl-user=studio --create-wsl-user` to the PowerShell command. This creates the account and home directory once, with no password or sudo privileges. Subsequent runs reuse the account. If prerequisites are missing, install the [Linux packages](#linux) as root first. Open that account's shell with `wsl -d Ubuntu -u studio --cd ~`.
+
+In administrator PowerShell, run `wsl --install -d Ubuntu` if Ubuntu is missing. After restarting, run `wsl -d Ubuntu` and finish creating your account. In a second PowerShell window, check that `wsl --list --verbose` shows version 2. If it shows version 1, back up your Linux files, close Ubuntu and run `wsl --set-version Ubuntu 2`.
+
+</details>
+
+**Native Windows**
+
+```powershell
+irm https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/main/install.ps1 | iex; Install-Overlord --engine=windows --test --start
+```
+
+This option skips WSL entirely. It uses Windows Git, uv, Python and Node.js. NuGet isn't required.
+
+## Linux
+
+Run in Bash on Ubuntu or Debian as a regular user. You need curl to download the installer. If it's missing, run `sudo apt update && sudo apt install -y curl ca-certificates`. The installer uses `sudo` only for missing system packages.
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/main/install.sh) --engine=linux --test --start
+```
+
+If you're already in Ubuntu on WSL, you can use this command with `--engine=wsl`.
+
+<details>
+<summary>Install Linux prerequisites manually</summary>
+
+```bash
+sudo apt update
+sudo apt install -y bash ca-certificates curl git openssh-client python3 python3-venv python3-pip coreutils tar gzip xz-utils unzip nano
+```
+
+The installer creates a project-specific Python environment. From the installation folder, run `source .venv/bin/activate` and `python -m pip --version` to check it. On Debian without sudo, run the APT commands as root without `sudo`, then return to your regular account.
+
+</details>
+
+## macOS
+
+Run this command in Terminal. If Apple prompts you to install Command Line Tools, finish that installation and run the command again. Studio runs directly on macOS. This path hasn't been tested on a Mac.
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/main/install.sh) --engine=mac --test --start
+```
+
+## Temporary key-free access
+
+Studio asks for an administrator key by default. For a trusted, single-user computer, add `--no-login` to an installer command with `--start`, or run `.venv/bin/python -m app --no-login` from the project folder. Keep any custom data directory and port settings. Stop an existing instance before changing modes.
+
+The workspace and Controls open automatically and display **Login off**. Anyone who can reach this local port has administrator access. Use only `127.0.0.1` on your own machine. Avoid shared computers, tunnels and reverse proxies.
+
+To restore the login prompt, stop Studio and repeat the same command without `--no-login`. The original administrator key stays in place. Each key-free launch uses a new temporary session that expires when the process stops.
+
+## Verify the first run
+
+1. Leave the server running. Open [Overwatch Studio](http://127.0.0.1:8770/).
+2. Open the key file printed by the installer in a trusted editor. Copy the key into the unlock prompt. Keep it private.
+3. Open [Controls](http://127.0.0.1:8770/#control) in a separate tab. Unlock it with the same key. Under **Workers**, check that the local worker shows **Online**. Empty model lists are expected before inference setup.
+4. Lock each tab when finished. Press Ctrl+C in the original terminal to stop Studio.
+
+| Environment | Open the key in a second terminal | Restart Studio |
+| --- | --- | --- |
+| Windows PowerShell | `notepad "$HOME\.overwatch-studio\keys\admin"` | `cd "$HOME\Overlord-AI"; .\.venv\Scripts\python.exe -E -m app` |
+| WSL, Linux or macOS | `vi "$HOME/.overwatch-studio/keys/admin"` (type `:q` and press Enter to exit) | `cd "$HOME/Overlord-AI" && .venv/bin/python -m app` |
+
+For WSL, run these commands in Ubuntu. Leave Studio on `127.0.0.1`. It has no built-in TLS or separation between users.
+
+## Installer options
+
+Defaults match this Bash example. Replace the paths or port to customize your installation.
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/main/install.sh) --install-dir="$HOME/Overlord-AI" --data-dir="$HOME/.overwatch-studio" --port=8770 --test --start
+```
+
+```powershell
+irm https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/main/install.ps1 | iex; Install-Overlord --engine=windows --install-dir="$HOME\Overlord-AI" --data-dir="$HOME\.overwatch-studio" --port=8770 --test --start
+```
+
+| Option | Effect |
+| --- | --- |
+| `--engine` | Select `linux`, `mac`, `wsl` or `windows`. Bash detects its host. Windows PowerShell defaults to WSL. |
+| `--branch=NAME` | Select a Git branch for setup and updates. Defaults to `main`. Incompatible with `--local`. |
+| `--wsl-user=NAME` | Select an existing Ubuntu account in PowerShell. WSL Bash also accepts explicit `--wsl-user=root`. |
+| `--create-wsl-user` | Create the named Ubuntu user only when missing. Requires a non-root `--wsl-user=NAME`. |
+| `--install-dir` | Create a new folder. The installer stops if it exists. Keep `.tools` and `.venv` in place. |
+| `--data-dir` | Store keys and data outside the checkout. Requires `--start`. |
+| `--port` | Choose a port from 1 to 65535. Requires `--start`. |
+| `--test` | Run frontend and Python tests before launch. |
+| `--no-login` | Skip both key prompts on loopback for this launch only. Requires `--start`. |
+| `--start` | Start Studio or report that it is already running on the requested port. |
+| `--dry-run` | Show the plan without installing, updating or starting Studio. |
+| `--update` | Fast-forward the selected branch in a clean checkout. Stop Studio first. |
+| `--repair` | Reinstall dependencies and rebuild the interface. Stop Studio first. |
+| `--rebuild` | Rebuild the interface even if the inputs are unchanged. |
+| `--local` | Use trusted source files already in the selected directory. Skip Git. Incompatible with `--update`. |
+
+Use absolute paths for the selected environment. For WSL from PowerShell, omit both paths or specify Linux paths such as `/home/alex/Studio`. PowerShell expands `$HOME` to your Windows profile. For later launches, restore any custom `STUDIO_DATA` and `STUDIO_PORT` settings.
+
+### Test alongside an existing installation
+
+Use a separate folder, data directory and port. For example, run this in Windows PowerShell after extracting a trusted preview into `$HOME\Studio-Trial`.
+
+```powershell
+Get-Content -Raw "$HOME\Studio-Trial\install.ps1" | Invoke-Expression
+Install-Overlord --engine=windows --local --install-dir="$HOME\Studio-Trial" --data-dir="$HOME\.studio-trial" --port=8870 --test --start --dry-run
+```
+
+Remove `--dry-run` to install. Open http://127.0.0.1:8870/ and use the key in `$HOME\.studio-trial\keys\admin`. Repeat the same command, including the data directory and port, to restart this preview. A plain `python -m app` uses the default data directory unless you set overrides.
+
+### What happens on a retry
+
+The installer leaves source files alone unless you request `--update`. It reuses compatible runtimes and compares the frontend inputs and outputs with the last successful build. A missing or changed bundle triggers a rebuild. Explicit tests run every time. An interrupted setup can resume after the checkout completes. Use `--repair` if a dependency is damaged.
+
+Installer launches use loopback and the requested data directory. They ignore inherited Studio overrides, including custom key and configuration paths. Start manually to use an existing custom configuration. Never share a data directory with an older build, a different operating system or a network-mounted instance. A real restart marks interrupted jobs as failed. Starting a second copy with the same data directory and port leaves the running instance alone.
+
+## Private installation
+
+If access to this repository is restricted, obtain the installer files from a trusted checkout that includes these changes. Both installers try anonymous HTTPS first and use GitHub SSH access if that fails. Set up SSH in the environment that runs Git. No token parameter is needed.
+
+<details>
+<summary>Set up a GitHub SSH key in Bash</summary>
+
+Generate a [GitHub SSH key](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/generating-a-new-ssh-key-and-adding-it-to-the-ssh-agent) on the machine that runs Git. Use a passphrase. If the key already exists, decline the overwrite prompt and use the existing key only if it belongs to you.
+
+```bash
+mkdir -p "$HOME/.ssh"
+chmod 700 "$HOME/.ssh"
+ssh-keygen -t ed25519 -C "Overlord-AI" -f "$HOME/.ssh/id_ed25519"
+eval "$(ssh-agent -s)"
+ssh-add "$HOME/.ssh/id_ed25519"
+cat "$HOME/.ssh/id_ed25519.pub"
+```
+
+1. Copy the entire public line beginning with `ssh-ed25519`. Keep the file without `.pub` private.
+2. Sign in to the GitHub account with repository access. Open [New SSH key](https://github.com/settings/ssh/new), enter a device name, choose **Authentication Key**, paste the public line and select **Add SSH key**.
+3. Test the connection. Before accepting a new host, compare its fingerprint with [GitHub's published fingerprints](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints).
+
+   ```bash
+   ssh -T git@github.com
+   ```
+
+4. Check that GitHub greets you by name. The [no shell access message and exit code 1](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/testing-your-ssh-connection) are expected. Check repository access next. Look for `refs/heads/main`.
+
+   ```bash
+   git ls-remote --exit-code git@github.com:bucs-fan813/Overlord-AI.git refs/heads/main
+   ```
+
+</details>
+
+For native Windows, follow [GitHub's Windows SSH setup](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/generating-a-new-ssh-key-and-adding-it-to-the-ssh-agent?platform=windows). Run one of these commands from the checkout root. Choose a new destination.
+
+```bash
+bash install.sh --install-dir="$HOME/Studio" --test --start
+```
+
+```powershell
+. .\install.ps1; Install-Overlord --engine=windows --install-dir="$HOME\Studio" --test --start
+```
+
+For WSL, run the Bash command inside Ubuntu or use `. .\install.ps1; Install-Overlord --engine=wsl --test --start` in PowerShell. Both scripts default to `main`. The original v0.1.0 tag only supports Linux.
+
+## Optional configuration
+
+Run the remaining Bash examples from the project folder on Linux or macOS. You can use `.venv/bin/python` directly without activating the environment.
+
+To try a second instance, run this command in a fresh shell with no Studio overrides. The settings apply only to this command.
+
+```bash
+STUDIO_DATA="$HOME/.overwatch-studio-test" STUDIO_PORT=8771 .venv/bin/python -m app
+```
+
+Open http://127.0.0.1:8771/ and use the key in `$HOME/.overwatch-studio-test/keys/admin`. If you use an SSH tunnel, forward port 8771 too.
 
 | Variable | Default and behavior |
 | --- | --- |
@@ -21,28 +216,51 @@ Stop with Ctrl+C. To change defaults, set these before starting the process.
 | STUDIO_PORT | 8770, overrides the platform port |
 | STUDIO_BIND | 127.0.0.1 for native use. Keep access local or use a private SSH tunnel. |
 | STUDIO_CONFIG | Absolute path to a private copy of config/platform.json. Relative data paths resolve under STUDIO_DATA. Set worker ID before first startup, since the registry persists in SQLite. |
-| STUDIO_KEYS | Defaults to keys under STUDIO_DATA. An existing admin file must contain at least 32 random ASCII characters. |
+| STUDIO_KEYS | Defaults to `$STUDIO_DATA/keys`. Relative paths resolve under `STUDIO_DATA`. An existing admin file must contain at least 32 random ASCII characters. |
 
-Run one instance per data directory. Only one job executes locally at a time. Worker endpoints require dedicated loopback SSH tunnels and paired worker secrets. Never share administrator credentials between instances. The service has no multi-user isolation or built-in TLS.
+Use a separate data directory and admin key for each instance. Each local worker runs one job at a time. Remote workers require dedicated loopback SSH tunnels and paired worker secrets.
+
+## Local chat with Magnitude
+
+1. Install [Magnitude Desktop or the CLI](https://github.com/magnitudedev/magnitude#get-started) in the same environment as Studio. For native Windows use the Windows build. For WSL use the Linux CLI inside the same distribution. Restart Studio after adding the CLI to PATH.
+2. Open **Models** or the setup panel in a new chat. Choose **Start and connect** if Studio sees the CLI. If you already opened Desktop or started `magnitude serve`, choose **Connect Magnitude**. Studio uses only `127.0.0.1:10100`. Keep both programs in the same network namespace.
+3. Choose **Recommend models** with the CLI, or **Open Magnitude** to see hardware recommendations. Check license terms, disk space on Magnitude’s storage drive and download size. Download one chat model there. The CLI alternative is `magnitude models recommend` followed by `magnitude models pull MODEL_ID` using the exact ID. Recommendations and downloads may require internet access.
+4. Within a few seconds of the model appearing in Magnitude's inference API, select it and choose **Test chat** on Studio’s Models page. Check **Jobs** for progress and **Recent** for the greeting. The first request may take longer while Magnitude loads the model.
+
+Studio remembers the connection in its data directory. If the service stops, restart it and select **Refresh**. **Disconnect** removes the integration without deleting model files. A CLI service started by Studio stops when Studio exits normally. Desktop and independently started services stay open.
+
+**Auto** picks the first available Magnitude model, then falls back to an active compatible model such as llama.cpp when Magnitude is unavailable. You can select a specific default instead. Failed requests are never replayed automatically. Magnitude manages its own model files, hardware placement and memory. Studio records the API model ID, not a verified checksum of the weights. Images still require a separate engine.
+
+See the [local API](https://docs.magnitude.dev/api/overview) and [CLI reference](https://docs.magnitude.dev/reference).
 
 ## Optional CPU inference
 
-The same process schedules jobs and starts local subprocesses. Supply compatible llama-server and sd-cli binaries on PATH or set absolute binary paths in a private platform file. Restart after changing engines. Startup checks each binary with --help. The language adapter also needs an unused loopback port (default 18771).
+Stop Studio with Ctrl+C and work from the project folder. Use binaries built for your operating system and CPU. For Chat, install `llama-server` and leave local port 18771 free. For Images, install `sd-cli`. Add the binaries to `PATH` or set absolute paths in your private platform file.
 
-For compatible Ubuntu x86-64 hosts only, the optional helper downloads the upstream llama.cpp b13810 and stable-diffusion.cpp master-1352-400a530 releases, verifies pinned archive hashes and runs the binaries with --help. Review scripts/engines and upstream terms first. Requires Bash, curl, sha256sum, tar, gzip and unzip. This helper was syntax checked only.
+On **Ubuntu x86-64** only, install `unzip` with `sudo apt install -y unzip` if needed. The [engine installer](../scripts/engines) downloads both engines, checks archive hashes and runs each binary with `--help`. Review the script and upstream terms first. We checked the script's syntax only.
 
-```sh
+```bash
 bash scripts/engines
-base="${STUDIO_DATA:-$HOME/.overwatch-studio}/engines"
-export PATH="$base/llama:$base/sd:$PATH"
-python3 -m app
 ```
 
-Under Controls, review the manifest and applicable terms before selecting Download and then Activate. The pinned sources are [Qwen3 4B GGUF](https://huggingface.co/Qwen/Qwen3-4B-GGUF) and [SD Turbo](https://huggingface.co/stabilityai/sd-turbo). See models/registry.json for exact revisions, byte counts, hashes and recorded license metadata. Review current terms independently, especially SD Turbo usage restrictions. The other examples are unapproved. No automatic downloads occur. Allow artifact size plus more than 3 GiB disk reserve and additional working memory. Local manifests use files from STUDIO_DATA/import. Verify a short prompt in Chat and a 512 × 512 output in Images, then check Jobs and Library.
+After using the Ubuntu installer, repeat these commands each time you start Studio in a new shell.
+
+```bash
+base="${STUDIO_DATA:-$HOME/.overwatch-studio}/engines"
+export PATH="$base/llama:$base/sd:$PATH"
+.venv/bin/python -m app
+```
+
+1. Open **Controls** and check **Engines**. If an engine is missing, run `llama-server --help` or `sd-cli --help` in the same shell after stopping Studio.
+2. In **Models**, select **Manifest**. Review the [model registry](../models/registry.json) and current terms for [Qwen3 4B GGUF](https://huggingface.co/Qwen/Qwen3-4B-GGUF) or [SD Turbo](https://huggingface.co/stabilityai/sd-turbo), especially SD Turbo's use restrictions.
+3. Allow more than 3 GiB of free disk space beyond the download size, plus working memory. Select **Download**, then **Activate**. Studio doesn't download models automatically.
+4. Try a short prompt in **Chat** or generate a 512 × 512 image in **Images**. Check **Jobs** and **Library**.
 
 ## Optional Compose build (untested)
 
-Requires Docker with Compose v2 and access to the image and npm registries. Run from the repository root. The default image packages the UI and control plane only. Local inference needs a derivative image with compatible binaries and libraries. The container listens on all internal interfaces. Keep the Compose network private and the published port on loopback.
+Use Docker Compose v2 from the repository root. Stop any server using port 8770. The build needs access to the image and npm registries. The image includes the interface and server. For inference, build a derivative image with compatible engines and libraries.
+
+Keep the Compose network private. The container listens on all internal interfaces. The host publishes the port on loopback only.
 
 ```sh
 docker compose config
@@ -51,21 +269,27 @@ docker compose ps
 docker compose logs --tail 30 studio
 ```
 
-Retrieve /data/keys/admin privately, for example with `(umask 077 && docker compose exec -T studio cat /data/keys/admin > "$HOME/.studio-compose-key")` using a fresh destination. Keep that copy outside Git. The named volume holds persistent data. Stop with `docker compose down` and retain the volume.
+To read the key privately, create a temporary copy and open it in nano. Close nano with Ctrl+X after copying the key.
+
+```bash
+key_file="$(mktemp)" &&
+  docker compose exec -T studio cat /data/keys/admin > "$key_file" &&
+  nano -v "$key_file"
+rm -f -- "$key_file"
+```
+
+Run `docker compose down` to stop Studio. Keep the named volume to preserve your data.
 
 ## Validation
 
-Run after the native build in a clean environment with no Studio overrides.
+Use `--test` during installation to run the frontend and Python suites. The installer targets Python 3.14.4 and Node.js 22.22.1. Windows and macOS also use [psutil](../requirements.txt) to read resource usage.
 
-```sh
-(cd redesign && npm test)
-python3 -m unittest discover -s tests -v
-```
+For developers, run `bash scripts/test-install.sh` from a Linux checkout as a regular user. It uses a local Git mirror and a temporary home, downloads dependencies and checks HTTP startup. Add `--offline` for argument and repository checks only. In Windows PowerShell, run `Get-Content -Raw .\scripts\test-install.ps1 | Invoke-Expression` from the repository root to simulate WSL setup in a test shell.
 
-The clean Linux build passed two frontend tests and eight Python tests. Coverage includes routing, unlock and lock with a simulated transport, actual loopback API authentication and static files, state, manifest lifecycle, engine discovery, failure, cancellation, job history, asset retrieval, restart persistence and peer delegation. Language and image execution used test fixtures. No browser automation, real generation, live worker, model downloads or performance checks were run. npm reported deprecated packages and Vite flagged the single large UI bundle.
-
-Only the native Linux control plane was exercised. Other Linux distributions, VMs, ARM and Compose are untested. Native Windows and macOS are unsupported because scheduling relies on Linux procfs, CPU affinity and process control. GPU inference, Kubernetes and video generation are outside this release. Dependencies and model artifacts retain their own terms. No project license is granted here.
+Tests use simulated inference. They don't verify model downloads, real generation, browser workflows or performance. The native Windows and Ubuntu WSL 2 checks used local source files and real dependency downloads. The optional Ubuntu engine installer only supports x86-64. Clean Windows provisioning, macOS, ARM and Compose remain unverified.
 
 ## Rollback
 
-Stop the new instance and preserve its data. For upgrades, back up the entire stopped data directory or volume and private configuration beforehand. Restore the matching backup and prior build together. For a first install, leave the instance stopped. The release requires no change to an existing installation.
+Before upgrading, stop Studio and back up the entire data directory or volume, any separate key directory and your private configuration. Keep backups private.
+
+To roll back, stop the new instance and preserve its data. Restore the previous build and its matching backup together. For a first installation, stopping Studio is enough.

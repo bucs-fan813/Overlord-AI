@@ -1,1 +1,1 @@
-export function control(): void;
+export function control(localKey?: string): void;

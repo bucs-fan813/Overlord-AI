@@ -1,6 +1,8 @@
 from app.jobs import *
 from app.registry import validate,fetch,require,discover
 from adapters.native import ADAPTERS
+from adapters.magnitude import Magnitude
+import shutil
 from workers.scheduler import capacity,plan
 import os, re, hmac, hashlib, base64, urllib.request, logging
 from pathlib import Path
@@ -22,13 +24,19 @@ for k,e in engines.items():
         adapters[k]=ADAPTERS[e['adapter']](C)
         e['healthy']=adapters[k].health(e)
     else:e['healthy']=False
+magnitude = Magnitude()
+adapters['magnitude'] = magnitude
+
+def magnitude_models():
+    if get('integration', 'magnitude'):
+        return magnitude.discover()
+    return {}
+
 for m in read('models/registry.json'):
     if not get('model',m['id']):save('model',validate(m))
 for k,v in read('workers/registry.json').items():
     if v['endpoint']=='local':k=C['worker']
     if not get('worker',k):save('worker',dict(id=k,**v))
-for j in items('job'):
-    if j['status'] in ('running','queued'):save('job',dict(j,status='failed',progress='Interrupted by service stop'))
 downloads={}
 current=None
 idle=0
@@ -56,10 +64,23 @@ def workers():
         yield dict(w,healthy=False,concurrency=0)
 
 def select(r,queue=False):
-    m=get('model',r['model'])
+    managed = r['model'].startswith('magnitude:')
+    m = magnitude_models().get(r['model']) if managed else get('model', r['model'])
     require(m,'Unknown model')
     require(isinstance(r['prompt'],str) and 0<len(r['prompt'].strip()) and len(r['prompt'].encode())<=3000 and '\0' not in r['prompt'],'Prompt must be 1–3000 bytes')
     require(r.get('digest',m['sha256'])==m['sha256'],'Model changed since submission')
+    if managed:
+        require(r.get('worker','auto') in ('auto', C['worker']) and
+                r.get('engine','auto') in ('auto','magnitude'), 'Magnitude is local only')
+        require(r['task']=='language', 'Magnitude supports chat only')
+        params = r.get('params', {})
+        require(isinstance(params, dict) and params.keys() <= {'max_tokens'}, 'Unknown Magnitude parameter')
+        lo, hi, default = magnitude.engine['tasks']['language']['max_tokens']
+        limit = params.get('max_tokens', default)
+        require(type(limit) is int and lo <= limit <= hi, 'Invalid token limit')
+        # Magnitude manages placement across RAM, VRAM and disk.
+        w = dict(local(), endpoint='local', engines={'magnitude': magnitude.engine})
+        return w, 'magnitude', m, dict(max_tokens=limit), 0
     errors=[]
     for w in workers():
         if r.get('worker','auto') not in ('auto',w['id']):continue
@@ -125,7 +146,7 @@ def execute(j):
             if w['endpoint']=='local':
                 a=adapters[k]
                 if a.loaded!=m['sha256']:unload()
-                metrics=a.run(engines[k],m,path(m),r['prompt'],p,out,progress)
+                metrics=a.run(w['engines'][k],m,path(m),r['prompt'],p,out,progress)
                 idle=time.monotonic()
                 if not C['residencySeconds']:unload()
             else:
@@ -230,6 +251,7 @@ def api(d,role):
         if op=='delegate':
             r=d['request']
             require(r['worker']==C['worker'] and 'workflow' not in r,'Local task required')
+            require(not r.get('model','').startswith('magnitude:'), 'Magnitude cannot be delegated')
             with lock:
                 j=submit(r)
                 save('delegated',dict(id=j['id']))
@@ -241,9 +263,30 @@ def api(d,role):
             if j['status']=='done':j.update(payload(j['asset']))
             return j
         raise ValueError('Worker operation denied')
+    if op == 'recommend':
+        require(get('integration', 'magnitude'), 'Connect Magnitude first')
+        return dict(text=magnitude.recommendations())
+    if op == 'magnitude':
+        if d.get('enabled') is False:
+            sql("DELETE FROM data WHERE kind='integration' AND id='magnitude'")
+        else:
+            if d.get('start') is True:
+                magnitude.start_service()
+            magnitude.discover(force=True)
+            require(not magnitude.error, magnitude.error)
+            save('integration', dict(id='magnitude'))
+        return {}
     if op=='state':
         ws=list(workers())
         models=[]
+        enabled = bool(get('integration', 'magnitude'))
+        catalog = magnitude_models()
+        for w in ws:
+            if w['endpoint'] == 'local' and w['healthy']:
+                w['engines'] = {**w['engines'], 'magnitude': dict(magnitude.engine, healthy=enabled and not magnitude.error)}
+                for m in catalog.values():
+                    w['available'].append(m['sha256'])
+                    models.append(dict(m, choices=[[w['id'], 'magnitude', 'language']]))
         for m in items('model'):
             choices=[]
             for w in ws:
@@ -254,7 +297,9 @@ def api(d,role):
                         except ValueError:continue
                         choices.append([w['id'],k,t])
             models.append(dict(m,installed=installed(m),active=active(m),progress=downloads.get(m['id']),choices=choices,previous=bool(get('previous',m['id']))))
-        return dict(models=models,workers=ws,jobs=items('job')[:100],assets=items('asset'),flows=flows)
+        return dict(magnitude=dict(enabled=enabled, cli=bool(magnitude.cli), error=magnitude.error if enabled else None,
+                                   diskMiB=shutil.disk_usage(MODELS).free // 2**20),
+                    models=models,workers=ws,jobs=items('job')[:100],assets=items('asset'),flows=flows)
     if op=='submit':
         with lock:
             require(not any(type(v)==int for v in downloads.values()),'Wait for the current download')
@@ -284,14 +329,34 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' blob:; media-src blob:; frame-ancestors 'none'; base-uri 'none'")
         self.end_headers()
         self.wfile.write(b)
+    def local_session(self):
+        token = getattr(self.server, 'local_session', None)
+        if not token or self.server.server_address[0] != '127.0.0.1' or self.client_address[0] != '127.0.0.1':
+            return None
+        port = self.server.server_port
+        suffix = '' if port == 80 else f':{port}'
+        host = self.headers.get('Host')
+        if host not in ('127.0.0.1' + suffix, 'localhost' + suffix):
+            return None
+        if any(h.lower() == 'forwarded' or h.lower().startswith('x-forwarded-') for h in self.headers):
+            return None
+        if self.command == 'POST' and self.headers.get_all('Origin') != ['http://' + host]:
+            return None
+        return token
     def do_GET(self):
-        if self.path not in ('/','/ui.js','/style.css'):return self.send(404,b'{}')
-        self.send(200,(ROOT/'redesign'/'dist'/(self.path[1:] or 'index.html')).read_bytes(),{'/':'text/html; charset=utf-8','/ui.js':'text/javascript','/style.css':'text/css'}[self.path])
+        types = {'/':'text/html; charset=utf-8','/ui.js':'text/javascript','/style.css':'text/css'}
+        if self.path not in types:return self.send(404,b'{}')
+        content = (ROOT/'redesign'/'dist'/(self.path[1:] or 'index.html')).read_bytes()
+        if self.path == '/' and (token := self.local_session()):
+            meta = f'<meta name="studio-session" content="{token}">'.encode()
+            content = content.replace(b'<head>', b'<head>' + meta, 1)
+        self.send(200, content, types[self.path])
     def do_POST(self):
         try:
             self.close_connection=True
             auth=self.headers.get('Authorization','')
             if hmac.compare_digest(auth,'Bearer '+ADMIN):role='admin'
+            elif (token := self.local_session()) and hmac.compare_digest(auth, 'Bearer '+token):role='admin'
             elif (KEYS/'inbound').exists() and hmac.compare_digest(auth,'Bearer '+(KEYS/'inbound').read_text().strip()) and len(auth)>=39:role='worker'
             else:
                 time.sleep(.25)
@@ -305,10 +370,13 @@ class Handler(BaseHTTPRequestHandler):
             msg=str(ex)[:200] if isinstance(ex,(ValueError,KeyError)) else type(ex).__name__
             self.send(400,json.dumps({'error':msg}).encode())
 
-def serve():
+def serve(server):
     logging.basicConfig(level=logging.INFO)
+    # Only the instance holding the data lock and bound port may recover jobs.
+    for j in items('job'):
+        if j['status'] in ('running','queued'):save('job',dict(j,status='failed',progress='Interrupted by service stop'))
     threading.Thread(target=loop,daemon=True).start()
-    address=(os.getenv('STUDIO_BIND','127.0.0.1'),int(os.getenv('STUDIO_PORT',C['port'])))
-    with ThreadingHTTPServer(address,Handler) as server:
-        try:server.serve_forever()
-        finally:unload()
+    try:server.serve_forever()
+    finally:
+        unload()
+        magnitude.shutdown()
