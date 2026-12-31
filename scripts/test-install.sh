@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 installer="$PWD/install.sh"
 bash -n "$installer"
 bash <(cat "$installer") --help >/dev/null
-for option in --no-login --branch=.. --branch=/bad --branch=-oops --branch=test.lock --branch=foo//bar --bad --engine=bad --engine=windows --port=0 --port=65536 --port=1234 --install-dir=relative --data-dir=relative; do
+for option in --branch=.. --branch=/bad --branch=-oops --branch=test.lock --branch=foo//bar --bad --engine=bad --engine=windows --port=0 --port=65536 --install-dir=relative --data-dir=relative; do
     if error=$(bash "$installer" "$option" 2>&1) || [[ $error == *"regular user"* ]]; then
         echo "Unexpected success for $option" >&2
         exit 1
@@ -44,6 +44,12 @@ done
     export GIT_CONFIG_VALUE_0="$private"
     [[ $(release_url) == "$private" ]]
 )
+plan=$(bash "$installer" --dry-run)
+[[ $plan == *"Ensure Studio on port 8870 "* && $plan != *"Login off"* ]]
+[[ $(bash "$installer" --dry-run --port=9123) == *"Ensure Studio on port 9123 "* ]]
+plan=$(bash "$installer" --dry-run --no-start)
+[[ $plan != *"Ensure Studio"* ]]
+if bash "$installer" --dry-run --no-start --no-login 2>/dev/null; then exit 1; fi
 bash "$installer" --dry-run --rebuild --repair --test --start >/dev/null
 if bash "$installer" --update --local --dry-run >/dev/null 2>&1; then exit 1; fi
 if [[ ${1:-} == --offline ]]; then
@@ -95,7 +101,7 @@ for ((i=0; i<600; i++)); do
         wait "$server" || true
         server=
         rm "$dest/redesign/dist/ui.js"
-        bash "$installer" --branch=feat/test --install-dir="$dest"
+        bash "$installer" --branch=feat/test --install-dir="$dest" --no-start
         [[ -s "$dest/redesign/dist/ui.js" ]]
         echo 'Branch clone, repeated launch, local edit protection and missing build recovery passed.'
         exit 0

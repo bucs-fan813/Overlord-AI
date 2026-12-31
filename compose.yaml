@@ -4,11 +4,11 @@ services:
     environment:
       STUDIO_BIND: 0.0.0.0
     ports:
-      - "127.0.0.1:${STUDIO_PORT:-8770}:8770"
+      - "127.0.0.1:${STUDIO_PORT:-8870}:8870"
     volumes:
       - studio:/data
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8770/', timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8870/', timeout=3)"]
       interval: 30s
       timeout: 5s
       retries: 3

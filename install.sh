@@ -5,14 +5,14 @@ set -euo pipefail
 usage() {
     cat <<'HELP'
 Usage: bash install.sh --detect  (read-only hardware summary, ignores all other options)
-       bash install.sh [--branch=main] [--engine=linux|wsl|mac] [--install-dir=/absolute/path] [--test] [--start [--no-login]]
-                       [--port=8770] [--data-dir=/absolute/path]
+       bash install.sh [--branch=main] [--engine=linux|wsl|mac] [--install-dir=/absolute/path] [--test] [--start | --no-start] [--no-login]
+                       [--port=8870] [--data-dir=/absolute/path]
 Install or reuse Studio (default ~/Overlord-AI). Existing source is unchanged by default.
 --update fast-forwards the selected clean branch. --local uses a trusted source folder without Git.
 --repair reinstalls dependencies. --rebuild forces a frontend build.
 --dry-run shows planned actions without installing or starting anything.
---test runs both test suites. --start runs the server in this terminal.
---port and --data-dir apply to this launch only and require --start.
+--test runs both test suites. Studio starts here by default. Use --no-start to install only.
+--port and --data-dir apply to this launch only.
 In WSL only, --wsl-user=root explicitly allows installation and startup as root.
 Use install.ps1 for native Windows or to set up WSL from PowerShell.
 HELP
@@ -288,7 +288,7 @@ main() {
     for option in "$@"; do
         if [[ $option == --detect ]]; then detect_resources; return; fi
     done
-    local dest="$HOME/Overlord-AI" port="" data="" tests=no start=no arg tool
+    local dest="$HOME/Overlord-AI" port="" data="" tests=no start=yes arg tool
     local root_requested=no no_login=no
     local repo branch=main branch_set=no engine="" update=no repair=no dry=no local_source=no
     local -a flags=()
@@ -320,12 +320,13 @@ main() {
             --local) local_source=yes ;;
             --dry-run) dry=yes; flags+=(--dry-run) ;;
             --start) start=yes ;;
+            --no-start) start=no ;;
             --no-login) no_login=yes ;;
             *) fail 'Unknown option or relative path. See --help.' ;;
         esac
     done
-    [[ $start == yes || $no_login == no ]] || fail '--no-login requires --start.'
-    [[ $start == yes || -z $data$port ]] || fail 'Launch options require --start.'
+    [[ $start == yes || ( $no_login == no && -z $data$port ) ]] || fail 'Launch options conflict with --no-start.'
+    port=${port:-8870}
     [[ $local_source == no || $branch_set == no ]] || fail '--local cannot select a Git branch.'
     [[ $local_source == no || $update == no ]] || fail '--local cannot update from Git.'
     [[ ! -L $dest ]] || fail 'Refusing a symlink destination.'
@@ -357,7 +358,7 @@ main() {
         fi
         if [[ $no_login == yes ]]; then echo 'Login off for this launch.'; fi
         if [[ $tests == yes ]]; then echo 'Run tests.'; fi
-        if [[ $start == yes ]]; then echo "Ensure Studio on port ${port:-8770} with ${data:-$HOME/.overwatch-studio}"; fi
+        if [[ $start == yes ]]; then echo "Ensure Studio on port $port with ${data:-$HOME/.overwatch-studio}"; fi
         return 0
     fi
     prepare_host
@@ -395,7 +396,7 @@ main() {
     .venv/bin/python scripts/reconcile.py ${flags[@]+"${flags[@]}"}
     printf 'Studio ready in %s. Repeat the same command to reuse your settings.\n' "$PWD"
     if [[ $start == yes ]]; then
-        export STUDIO_PORT=${port:-8770} STUDIO_DATA="$data"
+        export STUDIO_PORT=$port STUDIO_DATA="$data"
         if [[ $no_login == yes ]]; then
             printf 'Open http://127.0.0.1:%s/ after startup.\n' "$STUDIO_PORT"
             exec .venv/bin/python -m app --no-login

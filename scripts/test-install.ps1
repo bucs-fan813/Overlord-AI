@@ -9,11 +9,18 @@
         Get-Content -Raw .\install.sh
     }
     Install-Overlord --help
+    $trial = "$env:TEMP\studio-test-$([guid]::NewGuid())"
+    $plan = Install-Overlord --dry-run --install-dir="$trial" 6>&1 | Out-String
+    if ($plan -notmatch 'Ensure Studio on port 8870\.' -or $plan -match 'Login off') { throw $plan }
+    $plan = Install-Overlord --dry-run --install-dir="$trial" --port=9123 6>&1 | Out-String
+    if ($plan -notmatch 'Ensure Studio on port 9123\.') { throw $plan }
+    $plan = Install-Overlord --dry-run --install-dir="$trial" --no-start 6>&1 | Out-String
+    if ($plan -match 'Ensure Studio') { throw $plan }
     $summary = @(Install-Overlord --bad --start --detect --update)
     if ($summary.Count -ne 1 -or $summary[0] -notmatch ' GB memory // .* GB free disk // .* (10|[0-9])[.][0-9]{2} \((Estimated|Verified)\)$') {
         throw "Unexpected detection output: $summary"
     }
-    foreach ($option in '--no-login','--create-wsl-user','--wsl-user=-bad','--engine=invalid','--branch=..','--branch=/bad','--branch=-oops','--branch=test.lock','--branch=foo//bar','--port=0','--port=65536','--install-dir=relative','--data-dir=relative') {
+    foreach ($option in '--create-wsl-user','--wsl-user=-bad','--engine=invalid','--branch=..','--branch=/bad','--branch=-oops','--branch=test.lock','--branch=foo//bar','--port=0','--port=65536','--install-dir=relative','--data-dir=relative') {
         $rejected = $false
         try { Install-Overlord $option } catch { $rejected = $true }
         if (!$rejected) { throw "Accepted invalid option $option" }
@@ -102,7 +109,7 @@
         throw 'Unexpected WSL installation'
     }
     try {
-        Install-Overlord --engine=windows --branch=feat/test --install-dir="$env:TEMP\studio-test-$([guid]::NewGuid())"
+        Install-Overlord --branch=feat/test --install-dir="$env:TEMP\studio-test-$([guid]::NewGuid())"
         throw 'Did not reach Git'
     } catch {
         if ($_.Exception.Message -ne 'Native Git reached') { throw }

@@ -125,7 +125,7 @@ deepseek-v4.1-flash 249752 17677 128221
         '{0} {1} GB memory // {2} {3} GB free disk // {4} {5} ({6})' -f $icons[0],$ramText,$icons[1],$diskText,$icons[2],$score.ToString('F2',[cultureinfo]::InvariantCulture),$mode
         return
     }
-    $engine = 'wsl'
+    $engine = $null
     $branch = 'main'
     $branchSet = $false
     $wslUser = $null
@@ -138,7 +138,7 @@ deepseek-v4.1-flash 249752 17677 128221
     $dry = $false
     $update = $false
     $localSource = $false
-    $start = $false
+    $start = $true
     $noLogin = $false
     foreach ($option in $args) {
         if ($option -eq '--create-wsl-user') {
@@ -166,13 +166,22 @@ deepseek-v4.1-flash 249752 17677 128221
             '^--local$' { $localSource = $true }
             '^--no-login$' { $noLogin = $true }
             '^--start$' { $start = $true }
+            '^--no-start$' { $start = $false }
             '^--help$' {
                 Write-Output 'Install-Overlord --detect (read-only Windows hardware summary, ignores other options)'
-                Write-Output 'Install-Overlord --engine=wsl|windows|linux|mac [--branch=main] [--wsl-user=NAME [--create-wsl-user]] [--install-dir=PATH] [--data-dir=PATH] [--port=8770] [--test] [--start [--no-login]] [--dry-run] [--repair] [--rebuild] [--update | --local]'
+                Write-Output 'Studio starts by default on the current OS. Use --no-start to install only.'
+                Write-Output 'Install-Overlord [--engine=windows|wsl|linux|mac] [--branch=main] [--wsl-user=NAME [--create-wsl-user]] [--install-dir=PATH] [--data-dir=PATH] [--port=8870] [--test] [--start | --no-start] [--no-login] [--dry-run] [--repair] [--rebuild] [--update | --local]'
                 return
             }
             default { throw 'Invalid option. Run Install-Overlord --help.' }
         }
+    }
+    $onWindows = $env:OS -eq 'Windows_NT'
+    if (!$engine) {
+        if ($wslUser) { $engine = 'wsl' }
+        elseif ($onWindows) { $engine = 'windows' }
+        elseif ($IsMacOS) { $engine = 'mac' }
+        else { $engine = 'linux' }
     }
     if ($localSource -and $branchSet) { throw '--local cannot select a Git branch.' }
     if ($wslUser -and $engine -ne 'wsl') { throw '--wsl-user requires --engine=wsl.' }
@@ -184,10 +193,9 @@ deepseek-v4.1-flash 249752 17677 128221
     $ubuntu = @('-d','Ubuntu')
     if ($wslUser) { $ubuntu += @('--user', $wslUser) }
     if ($localSource -and $update) { throw '--local cannot update from Git.' }
-    if ($noLogin -and !$start) { throw '--no-login requires --start.' }
     if ($port -gt 65535) { throw 'Use a port from 1 to 65535.' }
-    if (($port -or $data) -and !$start) { throw 'Launch options require --start.' }
-    $onWindows = $env:OS -eq 'Windows_NT'
+    if (($port -or $data -or $noLogin) -and !$start) { throw 'Launch options conflict with --no-start.' }
+    if (!$port) { $port = 8870 }
     if ($onWindows -ne ($engine -in 'windows','wsl')) {
         throw 'Choose windows or wsl on Windows. Use mac or linux on the matching host.'
     }
@@ -305,7 +313,6 @@ deepseek-v4.1-flash 249752 17677 128221
         if ($noLogin) { Write-Host 'Login off for this launch.' }
         if ($flags -contains '--test') { Write-Host 'Run tests.' }
         if ($start) {
-            if (!$port) { $port = 8770 }
             if (!$data) { $data = '~/.overwatch-studio' }
             Write-Host "Ensure Studio on port $port. Data: $data"
         }
@@ -411,7 +418,6 @@ deepseek-v4.1-flash 249752 17677 128221
         Invoke-StudioWindowsBuild
         Write-Host "Studio ready in $dest. Repeat the same command to reuse your settings."
         if ($start) {
-            if (!$port) { $port = 8770 }
             $env:STUDIO_DATA = $data
             $env:STUDIO_PORT = "$port"
             if ($noLogin) {

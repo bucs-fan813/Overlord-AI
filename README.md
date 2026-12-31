@@ -4,28 +4,33 @@
 
 <p align="center">
   <a href="docs/INSTALL.md"><strong>Install Studio</strong></a> &nbsp; / &nbsp;
-  <a href="docs/INSTALL.md#compare-local-model-capacity">Check hardware</a> &nbsp; / &nbsp;
+  <a href="docs/INSTALL-REFERENCE.md#compare-local-model-capacity">Check hardware</a> &nbsp; / &nbsp;
   <a href="docs/ARCHITECTURE.md">Architecture</a> &nbsp; / &nbsp;
   <a href="docs/ORCHESTRATION.md">Orchestration</a> &nbsp; / &nbsp;
-  <a href="docs/INSTALL.md#validation">Known limitations</a>
+  <a href="docs/INSTALL-REFERENCE.md#validation">Known limitations</a>
 </p>
 
 Overwatch Studio is a self-hosted workspace for writing and making images with local AI models. Draft a scene, turn it into an image, and revisit the result in your gallery, all from one browser tab.
 
-## Launch Studio
+## Quick start
 
-Start with the [read-only hardware check](docs/INSTALL.md#compare-local-model-capacity) to estimate model capacity before installing anything.
+Run one command as your regular user to install and start Studio.
 
-Choose your one-line installer for [Windows or WSL](docs/INSTALL.md#windows), [Linux](docs/INSTALL.md#linux), or [macOS](docs/INSTALL.md#macos). Then [verify your first run](docs/INSTALL.md#verify-the-first-run).
+**Linux (Ubuntu or Debian) · Bash**
 
-**Chat** · [Connect Magnitude](docs/INSTALL.md#local-chat-with-magnitude) to use your downloaded chat models. Choose a default in Studio and open Chat.
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/main/install.sh)
+```
 
-**Images** · [Set up CPU inference](docs/INSTALL.md#optional-cpu-inference) for SD Turbo images or llama.cpp chat. Studio includes a local worker. The optional Compose build is untested.
+**Windows · PowerShell**
 
-**Preview users** · [Move an existing preview to main](docs/INSTALL.md#move-a-preview-installation-to-main) after a merge. Contributors can [test a branch](docs/INSTALL.md#test-a-branch) in a separate checkout.
+```powershell
+irm https://raw.githubusercontent.com/bucs-fan813/Overlord-AI/refs/heads/main/install.ps1 -ErrorAction Stop | iex; Install-Overlord
+```
 
-> [!IMPORTANT]
-> Keep Studio private. By default, you need an administrator key to sign in. For a [local trial without a key](docs/INSTALL.md#temporary-key-free-access), anyone who can reach the local port gets administrator access.
+Leave the terminal open and go to [Overwatch Studio](http://127.0.0.1:8870/). Open the key file shown in the terminal and paste its contents into Studio to sign in.
+
+[Set up your first model](docs/INSTALL.md#use-a-model) · [Other installation options](docs/INSTALL-REFERENCE.md#installer-options)
 
 ## Inside the workspace
 
