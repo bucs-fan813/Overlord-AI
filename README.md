@@ -54,6 +54,51 @@ Start with everything on one machine, or run the worker on a separate computer. 
 
 The repository includes the app and portable deployment configuration. Your runtime data and credentials stay outside the repository. [Explore the architecture](docs/ARCHITECTURE.md).
 
+## Architecture milestone snapshot — January 1, 2027
+
+This comparison preserves the baseline and desired architecture at the initial observability assessment (baseline commit `3b06fdb`). It is an historical roadmap snapshot, not a claim that planned capabilities are implemented. Future milestones can add their own snapshots without rewriting this one.
+
+### Current architecture — working baseline
+
+```mermaid
+flowchart TB
+    A["Overwatch Studio<br/>Chat · Images · Jobs · Controls"] --> B["Authenticated API"]
+    B --> C["Provider router & scheduler"]
+    C --> D["Magnitude"]
+    C --> E["llama.cpp"]
+    C --> F["Stable Diffusion"]
+    D --> G["SQLite jobs & generated assets"]
+    E --> G
+    F --> G
+```
+
+### Desired architecture — roadmap
+
+```mermaid
+flowchart TB
+    A["Overwatch Studio<br/>Chat · Images · Video · Projects · Lab"] --> B["Context & memory"]
+    A --> C["Workflow orchestration"]
+    A --> D["Diagnostics"]
+    B --> E["Overlord inference router<br/>Capability discovery · Model selection · Job scheduling"]
+    C --> E
+    D --> E
+    E --> F["Local inference<br/>CPU / GPU"]
+    E --> G["Remote inference<br/>Private workers"]
+    E --> H["Commercial APIs<br/>Opt-in only"]
+    F --> I["Persistent observability layer<br/>Run history · Resource telemetry · Model analytics · Benchmark results"]
+    G --> I
+    H --> I
+    I --> J["Overwatch Lab<br/>Compare · Diagnose · Benchmark · Optimize"]
+```
+
+| Milestone | Status at this snapshot |
+| --- | --- |
+| Portable local workspace and inference | Working baseline |
+| Capability-aware routing and optional Magnitude | Working baseline |
+| Persistent observability, Lab and per-run inspector | Planned |
+| Real-time diagnostics | Planned |
+| Conversation context, additional creative tools and cross-provider benchmarks | Planned |
+
 ## On the roadmap
 
 - **Conversation history** — carry context across prompts.
