@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ImagesRouteImport } from './routes/images'
 import { Route as JobsRouteImport } from './routes/jobs'
+import { Route as LabRouteImport } from './routes/lab'
 import { Route as LibraryRouteImport } from './routes/library'
 import { Route as ModelsRouteImport } from './routes/models'
 import { Route as ProjectsRouteImport } from './routes/projects'
@@ -33,6 +34,11 @@ const ImagesRoute = ImagesRouteImport.update({
 const JobsRoute = JobsRouteImport.update({
   id: '/jobs',
   path: '/jobs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LabRoute = LabRouteImport.update({
+  id: '/lab',
+  path: '/lab',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LibraryRoute = LibraryRouteImport.update({
@@ -75,6 +81,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/images': typeof ImagesRoute
   '/jobs': typeof JobsRoute
+  '/lab': typeof LabRoute
   '/library': typeof LibraryRoute
   '/models': typeof ModelsRoute
   '/projects': typeof ProjectsRoute
@@ -87,6 +94,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/images': typeof ImagesRoute
   '/jobs': typeof JobsRoute
+  '/lab': typeof LabRoute
   '/library': typeof LibraryRoute
   '/models': typeof ModelsRoute
   '/projects': typeof ProjectsRoute
@@ -100,6 +108,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/images': typeof ImagesRoute
   '/jobs': typeof JobsRoute
+  '/lab': typeof LabRoute
   '/library': typeof LibraryRoute
   '/models': typeof ModelsRoute
   '/projects': typeof ProjectsRoute
@@ -114,6 +123,7 @@ export interface FileRouteTypes {
     | '/'
     | '/images'
     | '/jobs'
+    | '/lab'
     | '/library'
     | '/models'
     | '/projects'
@@ -126,6 +136,7 @@ export interface FileRouteTypes {
     | '/'
     | '/images'
     | '/jobs'
+    | '/lab'
     | '/library'
     | '/models'
     | '/projects'
@@ -138,6 +149,7 @@ export interface FileRouteTypes {
     | '/'
     | '/images'
     | '/jobs'
+    | '/lab'
     | '/library'
     | '/models'
     | '/projects'
@@ -151,6 +163,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ImagesRoute: typeof ImagesRoute
   JobsRoute: typeof JobsRoute
+  LabRoute: typeof LabRoute
   LibraryRoute: typeof LibraryRoute
   ModelsRoute: typeof ModelsRoute
   ProjectsRoute: typeof ProjectsRoute
@@ -181,6 +194,13 @@ declare module '@tanstack/react-router' {
       path: '/jobs'
       fullPath: '/jobs'
       preLoaderRoute: typeof JobsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lab': {
+      id: '/lab'
+      path: '/lab'
+      fullPath: '/lab'
+      preLoaderRoute: typeof LabRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/library': {
@@ -239,6 +259,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ImagesRoute: ImagesRoute,
   JobsRoute: JobsRoute,
+  LabRoute: LabRoute,
   LibraryRoute: LibraryRoute,
   ModelsRoute: ModelsRoute,
   ProjectsRoute: ProjectsRoute,

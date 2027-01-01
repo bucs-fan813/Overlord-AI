@@ -100,6 +100,7 @@ export interface Asset {
   projectId: string | null;
   collection: Collection;
   durationSec: number | null;
+  jobId?: string;
   /** Set when this asset is a variation of another. */
   parentId: string | null;
 }
@@ -129,6 +130,8 @@ export interface ChatMessage {
   attachments: Attachment[];
   assets: Asset[];
   error: string | null;
+  durationSec?: number | null;
+  generationTps?: number | null;
 }
 
 export interface ConversationSummary {
@@ -194,6 +197,8 @@ export interface Job {
   aspectRatio: AspectRatio;
   createdAt: number;
   finishedAt: number | null;
+  durationSec?: number | null;
+  generationTps?: number | null;
   projectId: string | null;
   resultAssetIds: string[];
   note: string | null;

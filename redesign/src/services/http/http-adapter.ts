@@ -1,11 +1,12 @@
 import { AUTO_MODEL } from "../types"
+import type { Diagnostics, Run, RunMetrics, RunPage, Summary } from "../telemetry"
 import type { StudioAdapter } from "../adapter"
 import type { Asset, Job, Conversation, Project, TaskKind, SendMessageInput, ModelDescriptor, ModelDefaults, EngineDescriptor } from "../types"
 
 interface HttpAdapterConfig {baseUrl:string;fetch?:typeof fetch}
 type Request = {task:string;model:string;prompt:string;params:Record<string,number>}
-type RecordJob = {id:string;request:Request[];created:number;status:string;progress:string;asset?:string}
-type Output = {id:string;request:Request;job:string;created:number;engine:string}
+type RecordJob = {id:string;request:Request[];created:number;status:string;progress:string;asset?:string;finished?:number}
+type Output = {id:string;request:Request;job:string;created:number;engine:string;metrics?:RunMetrics}
 type Worker = {endpoint:string;id:string;name:string;healthy:boolean;available:string[];free:number;total:number;cpu:number;concurrency:number;engines:Record<string,{healthy:boolean;adapter?:string;version?:string;tasks?:Record<string,unknown>}>}
 type Model = {id:string;name:string;precision:string;sha256:string;size:number;architecture:string;engines:string[];tasks:string[];choices:string[][];installed:boolean;active:boolean}
 type State = {magnitude:{cli:boolean;enabled:boolean;error:string|null;diskMiB:number};jobs:RecordJob[];assets:Output[];models:Model[];workers:Worker[]}
@@ -66,12 +67,12 @@ function jobs():RecordJob[]{
 }
 function asJob(j:RecordJob):Job{
  const r=j.request.at(-1)!
- return {id:j.id,title:r.prompt.slice(0,64),prompt:r.prompt,kind:r.task==='language'?'chat':r.task==='video'?'video':'image',modelId:r.model,status:j.status==='done'?'completed':j.status as Job['status'],progress:j.status==='done'?100:0,count:1,aspectRatio:'1:1',createdAt:j.created*1000,finishedAt:null,projectId:prefs.project[j.id]??null,resultAssetIds:j.asset&&r.task!=='language'?[j.asset]:[],note:j.progress}
+ return {id:j.id,title:r.prompt.slice(0,64),prompt:r.prompt,kind:r.task==='language'?'chat':r.task==='video'?'video':'image',modelId:r.model,status:j.status==='done'?'completed':j.status as Job['status'],progress:j.status==='done'?100:0,count:1,aspectRatio:'1:1',createdAt:j.created*1000,finishedAt:j.finished?j.finished*1000:null,durationSec:j.finished?Math.max(0,j.finished-j.created):state.assets.find(a=>a.id===j.asset)?.metrics?.total_s??null,generationTps:state.assets.find(a=>a.id===j.asset)?.metrics?.generation_tps??null,projectId:prefs.project[j.id]??null,resultAssetIds:j.asset&&r.task!=='language'?[j.asset]:[],note:j.progress}
 }
 async function picture(a:Output):Promise<Asset>{
  const b=await bytes(a.id)
  if(!urls.has(a.id))urls.set(a.id,URL.createObjectURL(new Blob([b.slice()],{type:'image/png'})))
- return {id:a.id,kind:'image',title:a.request.prompt.slice(0,60),url:urls.get(a.id)!,prompt:a.request.prompt,modelId:a.request.model,aspectRatio:'1:1',seed:a.request.params['seed']??0,createdAt:a.created*1000,favorite:false,saved:true,projectId:prefs.project[a.job]??null,collection:'Generated',durationSec:null,parentId:null,...prefs.patches[a.id]}
+ return {id:a.id,kind:'image',title:a.request.prompt.slice(0,60),url:urls.get(a.id)!,prompt:a.request.prompt,modelId:a.request.model,aspectRatio:'1:1',seed:a.request.params['seed']??0,createdAt:a.created*1000,favorite:false,saved:true,projectId:prefs.project[a.job]??null,collection:'Generated',durationSec:a.metrics?.total_s??null,jobId:a.job,parentId:null,...prefs.patches[a.id]}
 }
 function grouped(){
  const groups=new Map<string,RecordJob[]>()
@@ -97,7 +98,7 @@ async function conversation(k:string):Promise<Conversation|null>{
    messages.push({...common,id:'u-'+j.id,role:'user',status:'complete',text:r.prompt})
    const a=state.assets.find(a=>a.id===j.asset)
    const failed=['failed','cancelled'].includes(j.status)
-   messages.push({...common,id:j.id,role:'assistant',status:failed?'error':a?'complete':'pending',error:failed?j.progress:null,text:a&&!image?new TextDecoder().decode(await bytes(a.id)):a?'Image generated':j.progress,assets:a&&image?[await picture(a)]:[]})
+   messages.push({...common,id:j.id,role:'assistant',status:failed?'error':a?'complete':'pending',error:failed?j.progress:null,durationSec:j.finished?Math.max(0,j.finished-j.created):a?.metrics?.total_s??null,generationTps:a?.metrics?.generation_tps??null,text:a&&!image?new TextDecoder().decode(await bytes(a.id)):a?'Image generated':j.progress,assets:a&&image?[await picture(a)]:[]})
  }
  return {...summary(k,js),messages}
 }
@@ -188,3 +189,8 @@ export async function testMagnitude(model:string){
 export async function recommendMagnitude(){
  return (await call<{text:string}>('recommend')).text
 }
+
+export const getRunTelemetry = (id:string) => call<{runs:Run[]}>('telemetry_run',{id})
+export const getTelemetrySummary = (since:number) => call<Summary>('telemetry_summary',{since})
+export const getTelemetryPage = (since:number,offset:number) => call<RunPage>('telemetry_runs',{since,offset})
+export const getDiagnostics = () => call<Diagnostics>('diagnostics')

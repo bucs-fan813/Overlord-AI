@@ -24,5 +24,5 @@ def next_job():
         jobs=[x for x in items('job') if x['status']=='queued']
         if jobs:
             j=min(jobs,key=lambda x:(-x['priority'],x['created']))
-            j.update(status='running',progress='checking admission')
+            j.update(status='running',progress='checking admission',started=time.time())
             return save('job',j)

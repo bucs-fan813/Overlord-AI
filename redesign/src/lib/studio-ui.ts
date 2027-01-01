@@ -10,3 +10,7 @@ export const inspectedAsset = createSignal<string | null>(null);
 
 /** Asset picked with "Use as reference", consumed by Images and Video. */
 export const referenceAsset = createSignal<string | null>(null);
+
+export type TelemetryDisplay = "hidden" | "summary" | "expanded";
+export const telemetryPref = createPref<TelemetryDisplay>("overwatch.telemetry-display", "summary",
+  (raw) => raw === "hidden" || raw === "expanded" ? raw : "summary");
