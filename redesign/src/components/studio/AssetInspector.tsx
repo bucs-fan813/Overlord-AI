@@ -1,3 +1,4 @@
+import { PerformanceInspector } from "@/features/telemetry/PerformanceInspector";
 import { useNavigate } from "@tanstack/react-router";
 import { Bookmark, BookmarkCheck, Copy, Download, Heart, ImagePlus, Layers, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -122,6 +123,7 @@ export function AssetInspector() {
             ))}
           </dl>
 
+          {asset.jobId?<PerformanceInspector jobId={asset.jobId} duration={asset.durationSec}/>:null}
           <section>
             <h3 className="label-caps" id="inspector-project">
               Project

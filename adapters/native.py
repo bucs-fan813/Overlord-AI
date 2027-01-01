@@ -80,7 +80,7 @@ class Chat(Native):
         require(result,'Empty engine output')
         if a['json']:require(isinstance(json.loads(result),dict),'Expected JSON object')
         out.write_text(result,encoding='utf-8')
-        return dict(load_s=loaded-start,warm=warm,ttft_s=first-start,prompt_tps=timings.get('prompt_per_second'),generation_tps=timings.get('predicted_per_second'),peakMiB=self.rss())
+        return dict(load_s=loaded-start,warm=warm,ttft_s=first-start,prompt_tps=timings.get('prompt_per_second'),generation_tps=timings.get('predicted_per_second'),rssMiB=self.rss(),input_tokens=timings.get('prompt_n'),output_tokens=timings.get('predicted_n'))
 
 class Diffusion(Native):
     def run(self,e,m,path,prompt,a,out,progress):

@@ -1,4 +1,5 @@
 from app.jobs import *
+from app import telemetry
 from app.registry import validate,fetch,require,discover
 from adapters.native import ADAPTERS
 from adapters.magnitude import Magnitude
@@ -94,6 +95,23 @@ def submit(r):
 def execute(j):
     global idle
     stop=threading.Event()
+    run=None
+    run_started=None
+    sampling_stop=threading.Event()
+    sampler=None
+    metrics_lock=threading.RLock()
+    def stop_sampling():
+        sampling_stop.set()
+        if sampler:sampler.join(3)
+    def sample_run(record, done):
+        previous=None
+        while not done.is_set():
+            result=telemetry.safe(telemetry.sample,previous,capacity,MODELS)
+            if result:
+                previous,reading=result
+                with metrics_lock:
+                    telemetry.safe(telemetry.update_sample,record,reading)
+            done.wait(2)
     deadline=time.monotonic()+int(C.get('timeout',600))
     def progress(msg):
         with lock:
@@ -101,6 +119,10 @@ def execute(j):
             require(not stop.is_set(),'Cancelled or timed out')
             j['progress']=msg
             save('job',j)
+        stage = ('generating' if msg.startswith(('generating','Sampling','Loading and generating')) else msg)
+        if run is not None:
+            with metrics_lock:
+                telemetry.safe(telemetry.stage,run,stage)
     def guard():
         while not stop.wait(.3):
             if get('job',j['id']).get('cancel') or time.monotonic()>deadline:
@@ -111,8 +133,11 @@ def execute(j):
     watcher.start()
     try:
         last=None
-        for step in j['request']:
+        for index, step in enumerate(j['request']):
             r=dict(step)
+            run_started=time.monotonic()
+            run=telemetry.make_run(j,r,index,time.time())
+            telemetry.safe(telemetry.persist,run)
             if last:r['prompt']=last.read_text().strip()
             progress('admission')
             if any(a.loaded and a.loaded!=r['digest'] for a in adapters.values()):unload()
@@ -123,9 +148,15 @@ def execute(j):
             out=ASSETS/(aid+suffix)
             started=time.monotonic()
             j.update(worker=w['id'],engine=k,reservedMiB=need)
+            run.update(worker=w['id'],engine=k,revision=m.get('revision'),
+                       digest=m.get('sha256'),version=w['engines'][k].get('version'))
+            telemetry.safe(telemetry.persist,run)
             progress('loading')
             if w['endpoint']=='local':
                 a=adapters[k]
+                sampling_stop=threading.Event()
+                sampler=threading.Thread(target=sample_run,args=(run,sampling_stop),daemon=True)
+                sampler.start()
                 if a.loaded!=m['sha256']:unload()
                 metrics=a.run(w['engines'][k],m,path(m),r['prompt'],p,out,progress)
                 idle=time.monotonic()
@@ -144,19 +175,31 @@ def execute(j):
                         metrics=res['metrics']
                         break
                     require(res['status'] in ('running','queued'),'Remote job failed')
+            stop_sampling()
             progress('saving')
             metrics.update(total_s=time.monotonic()-started,bytes=out.stat().st_size)
             asset=dict(id=aid,job=j['id'],created=time.time(),file=out.name,request=r,revision=m['revision'],worker=w['id'],engine=k,version=w['engines'][k]['version'],metrics=metrics)
             save('asset',asset)
+            run['asset']=aid
+            telemetry.safe(telemetry.finish,run,'done',time.monotonic()-run_started,metrics)
+            run=None
             j['asset']=aid
             last=out
         j.update(status='done',progress='complete')
     except Exception as ex:
+        stop_sampling()
         unload()
-        j.update(status='cancelled' if get('job',j['id']).get('cancel') else 'failed',progress='Timeout or cancellation' if stop.is_set() else (str(ex)[:200] if isinstance(ex,ValueError) else type(ex).__name__))
+        cancelled=bool(get('job',j['id']).get('cancel'))
+        status='cancelled' if cancelled else 'failed'
+        failure='CANCELLED' if cancelled else 'TIMEOUT' if stop.is_set() else 'ENGINE_OR_ADMISSION_FAILURE'
+        if run is not None:
+            telemetry.safe(telemetry.finish,run,status,time.monotonic()-run_started,None,failure)
+        j.update(status=status,progress='Timeout or cancellation' if stop.is_set() else (str(ex)[:200] if isinstance(ex,ValueError) else type(ex).__name__))
     finally:
         stop.set()
+        stop_sampling()
         watcher.join(4)
+        j['finished']=time.time()
         save('job',j)
 
 def loop():
@@ -174,7 +217,10 @@ def cancel(i):
     with lock:
         j=get('job',i)
         require(j and j['status'] in ('queued','running'),'Job already finished')
-        if j['status']=='queued':j.update(status='cancelled',progress='cancelled')
+        if j['status']=='queued':
+            j.update(status='cancelled',progress='cancelled',finished=time.time())
+            r=telemetry.make_run(j,j['request'][0],0)
+            telemetry.safe(telemetry.finish,r,'cancelled',None,None,'CANCELLED')
         else:j['cancel']=True
         return save('job',j)
 def download(m):
@@ -225,7 +271,7 @@ def manage(d):
 
 def api(d,role):
     op=d['op'];i=d.get('id')
-    if op not in ('state','advertise','asset','result'):
+    if op not in ('state','advertise','asset','result','telemetry_summary','telemetry_runs','telemetry_run','diagnostics'):
         logging.info('%s %s %s',role,op if re.fullmatch('[a-z]{1,16}',op) else 'invalid',i if isinstance(i,str) and re.fullmatch('[a-z0-9_-]{1,40}',i) else '-')
     if role=='worker':
         if op=='advertise':return local()
@@ -244,6 +290,24 @@ def api(d,role):
             if j['status']=='done':j.update(payload(j['asset']))
             return j
         raise ValueError('Worker operation denied')
+    if op in ('telemetry_summary','telemetry_runs','telemetry_run','diagnostics'):
+        require(role=='admin','Administrator required')
+        since=d.get('since',0)
+        require(telemetry.finite(since),'Invalid telemetry time range')
+        if op=='telemetry_summary':return telemetry.summary(since)
+        if op=='telemetry_runs':
+            offset=d.get('offset',0)
+            require(type(offset) is int and 0<=offset,'Invalid offset')
+            return telemetry.page(since,offset)
+        if op=='telemetry_run':
+            require(isinstance(i,str) and re.fullmatch('[a-zA-Z0-9_-]{1,80}',i),'Invalid job ID')
+            return dict(runs=[telemetry.public(r) for r in telemetry.all_runs(i)])
+        reading=telemetry.safe(telemetry.sample,None,capacity,MODELS)
+        runs=telemetry.all_runs(current) if current else []
+        active_run=next((r for r in reversed(runs) if r['status']=='running'),None)
+        return dict(at=time.time(),worker=C['worker'],active=telemetry.public(active_run) if active_run else None,
+                    capacity=reading[1] if reading else None,
+                    engines=[dict(id=k,healthy=bool(e.get('healthy'))) for k,e in engines.items()])
     if op == 'recommend':
         require(get('integration', 'magnitude'), 'Connect Magnitude first')
         return dict(text=magnitude.recommendations())
@@ -353,8 +417,11 @@ class Handler(BaseHTTPRequestHandler):
 def serve(server):
     logging.basicConfig(level=logging.INFO)
     # Only the instance holding the data lock and bound port may recover jobs.
+    telemetry.safe(telemetry.init)
+    telemetry.safe(telemetry.recover)
     for j in items('job'):
         if j['status'] in ('running','queued'):save('job',dict(j,status='failed',progress='Interrupted by service stop'))
+    telemetry.safe(telemetry.migrate)
     threading.Thread(target=loop,daemon=True).start()
     try:server.serve_forever()
     finally:

@@ -140,4 +140,6 @@ class Magnitude:
         require(isinstance(text, str) and text.strip(), 'No text from Magnitude. Try increasing max_tokens.')
         progress('Saving Magnitude response')
         out.write_text(text.strip(), encoding='utf-8')
-        return {}
+        usage=result.get('usage')
+        if not isinstance(usage,dict):usage={}
+        return dict(input_tokens=usage.get('prompt_tokens'),output_tokens=usage.get('completion_tokens'))

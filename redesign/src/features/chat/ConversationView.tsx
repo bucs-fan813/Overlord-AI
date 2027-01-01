@@ -1,3 +1,4 @@
+import { PerformanceInspector } from "@/features/telemetry/PerformanceInspector";
 import { Link } from "@tanstack/react-router";
 import { AlertTriangle, Copy, FileText, MessageSquareDashed, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -106,6 +107,7 @@ function AssistantTurn({ message, conversationId, modelName }: { message: ChatMe
             </div>
           </>
         )}
+        <PerformanceInspector jobId={message.id} duration={message.durationSec} tps={message.generationTps} active={message.status==="pending"}/>
       </div>
     </div>
   );

@@ -1,3 +1,4 @@
+import { PerformanceInspector } from "@/features/telemetry/PerformanceInspector";
 import { ListChecks } from "lucide-react";
 import { toast } from "sonner";
 import { EmptyState, PageHeader } from "@/components/studio/EmptyState";
@@ -38,6 +39,7 @@ function JobRow({ job }: { job: Job }) {
           <span>{timeAgo(job.createdAt)}</span>
         </p>
         {job.note ? <p className="mt-1 truncate text-xs text-muted-foreground">{job.note}</p> : null}
+        <PerformanceInspector jobId={job.id} duration={job.durationSec} tps={job.generationTps} active={isJobActive(job)}/>
 
       </div>
       {isJobActive(job) ? (

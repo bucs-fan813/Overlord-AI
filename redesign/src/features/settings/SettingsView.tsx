@@ -1,3 +1,4 @@
+import { telemetryPref, type TelemetryDisplay } from "@/lib/studio-ui";
 import { Check } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/studio/EmptyState";
@@ -25,6 +26,7 @@ function Swatch({ colors, className }: { colors: ThemeOption["swatch"]; classNam
 export function SettingsView() {
   const theme = themePref.use();
   const reduceMotion = reduceMotionPref.use();
+  const telemetry = telemetryPref.use();
 
   return (
     <div className="h-full overflow-y-auto">
@@ -79,6 +81,16 @@ export function SettingsView() {
           <Switch id="reduce-motion" checked={reduceMotion} onCheckedChange={(v) => reduceMotionPref.set(v)} />
         </section>
 
+        <section className="mt-6 border-t pt-6">
+          <h3 className="text-sm font-medium">Performance telemetry</h3>
+          <p className="mt-1 text-xs text-muted-foreground">Default per-run display. Local recording continues regardless of this setting.</p>
+          <div className="mt-3 flex flex-wrap gap-3" role="radiogroup" aria-label="Performance display">
+            {(["hidden","summary","expanded"] as TelemetryDisplay[]).map(mode=>
+              <label key={mode} className="flex items-center gap-2 text-sm capitalize">
+                <input type="radio" name="telemetry" value={mode} checked={telemetry===mode} onChange={()=>telemetryPref.set(mode)}/>{mode}
+              </label>)}
+          </div>
+        </section>
         <section className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t pt-6">
           <div className="min-w-0">
             <h3 className="text-sm font-medium">Private workspace</h3>

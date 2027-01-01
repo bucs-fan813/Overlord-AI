@@ -4,6 +4,7 @@ import {
   Clapperboard,
   Cpu,
   FolderKanban,
+  FlaskConical,
   Images,
   LibraryBig,
   ListChecks,
@@ -33,7 +34,7 @@ import { isJobActive } from "@/services/types";
 import { newSessionSignal } from "@/features/chat/chat-ui";
 import { Wordmark } from "./Wordmark";
 
-type NavTo = "/" | "/images" | "/video" | "/library" | "/projects" | "/models" | "/jobs" | "/system" | "/settings";
+type NavTo = "/" | "/images" | "/video" | "/library" | "/projects" | "/models" | "/jobs" | "/lab" | "/system" | "/settings";
 interface NavItem {
   title: string;
   to: NavTo;
@@ -51,6 +52,7 @@ const PRIMARY: NavItem[] = [
 const MANAGE: NavItem[] = [
   { title: "Models", to: "/models", icon: Boxes },
   { title: "Jobs", to: "/jobs", icon: ListChecks },
+  { title: "Lab", to: "/lab", icon: FlaskConical },
   { title: "System", to: "/system", icon: Cpu },
   { title: "Settings", to: "/settings", icon: Settings },
 ];
